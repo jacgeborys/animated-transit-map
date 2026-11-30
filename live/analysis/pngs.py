@@ -223,12 +223,70 @@ def offset(p, o):
     d = b - a
     n = np.hypot(d[:, 0], d[:, 1])[:, None]; n[n == 0] = 1
     d /= n
+    o = np.asarray(o, float).reshape(-1, 1) if np.ndim(o) else o
     return p + np.column_stack([d[:, 1], -d[:, 0]]) * o          # right-hand side, north-up coordinates
+
+
+def to_circle(path, rc):
+    """Clip a junction path (screen coords, y down) to the circle of radius rc, extending a short end straight out."""
+    p = np.asarray(path, float)
+    r = np.hypot(p[:, 0], p[:, 1])
+    inside = np.flatnonzero(r <= rc)
+    if len(inside) < 2:
+        return path
+    i0, i1 = inside[0], inside[-1]
+    q = p[i0:i1 + 1].tolist()
+    for end in (0, 1):
+        a, b = (np.array(q[1]), np.array(q[0])) if end == 0 else (np.array(q[-2]), np.array(q[-1]))
+        d = b - a; d /= (np.hypot(*d) or 1)
+        # step outward to the circle: solve |b + t d| = rc
+        bd, bb = b @ d, b @ b
+        t = -bd + np.sqrt(max(bd * bd - bb + rc * rc, 0))
+        pt = (b + d * t).tolist()
+        if end == 0:
+            q.insert(0, pt)
+        else:
+            q.append(pt)
+    return q
+
+
+def lane_offsets(moves, pt_m, base=5.0, gap=4.5, blend=45.0):
+    """Parallel 'lanes': movements sharing an entry arm (or an exit arm) sit side by side, left turns inside.
+    Returns {index: per-vertex offset in metres}, moving from the entry slot to the exit slot around the junction centre."""
+    info = []
+    for i, m in enumerate(moves):
+        p = np.asarray(m["path"], float) * [1, -1]
+        a, ai, b, bo = parse_move(m["label"])
+        vin, vout = p[min(3, len(p) - 1)] - p[0], p[-1] - p[max(0, len(p) - 4)]
+        turn = vin[0] * vout[1] - vin[1] * vout[0]                 # > 0 = left turn (north-up)
+        info.append({"i": i, "p": p, "w": (2.2 + m["trams"] / 60) * pt_m, "in": (a, ai), "out": (b, bo),
+                     "turn": turn / ((np.hypot(*vin) * np.hypot(*vout)) or 1)})
+    def slots(key):
+        off = {}
+        groups = {}
+        for f in info:
+            groups.setdefault(f[key], []).append(f)
+        for g in groups.values():
+            acc = base
+            for f in sorted(g, key=lambda f: -f["turn"]):             # left turns innermost
+                off[f["i"]] = acc + f["w"] / 2
+                acc += f["w"] + gap
+        return off
+    o_in, o_out = slots("in"), slots("out")
+    out = {}
+    for f in info:
+        p = f["p"]
+        s = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(p, axis=0).T))])
+        sc = s[np.argmin(np.hypot(p[:, 0], p[:, 1]))]               # closest to the junction centre
+        t = np.clip((s - (sc - blend)) / (2 * blend), 0, 1)
+        t = t * t * (3 - 2 * t)                                     # smooth step
+        out[f["i"]] = o_in[f["i"]] * (1 - t) + o_out[f["i"]] * t
+    return out
 
 
 def fig_junction(dg, rank, M, roads, water):
     cx, cy, R = dg["x"], dg["y"], 260
-    moves = sorted(dg["moves"], key=lambda m: -m["pax_h"])
+    moves = sorted(({**m, "path": to_circle(m["path"], 175)} for m in dg["moves"]), key=lambda m: -m["pax_h"])
     tot_trams = sum(m["trams"] for m in moves)
     s_pp = dg["tram_h"] * 3600 / tot_trams
     w = max(moves, key=lambda m: m["stand_s"] if m["trams"] >= 50 else 0)
@@ -260,15 +318,17 @@ def fig_junction(dg, rank, M, roads, water):
         t = np.asarray(t, float); ax.plot(t[:, 0], -t[:, 1], color=NET, lw=3.2, solid_capstyle="round", zorder=2)
     norm = Normalize(0, 80)
     pt_m = (2 * R + 80) / (0.88 * 8 * 72)                   # metres per point
-    for m in sorted(moves, key=lambda m: -m["trams"]):
+    lanes = lane_offsets(moves, pt_m)
+    for k in sorted(range(len(moves)), key=lambda k: -moves[k]["trams"]):
+        m = moves[k]
         p = np.asarray(m["path"], float); p[:, 1] *= -1
         if len(p) < 3:
             continue
         lw = 2.2 + m["trams"] / 60
-        p = offset(p, 5 + lw * pt_m / 2)
+        p = offset(p, lanes[k])
         col = RAMP(norm(m["stand_s"]))
         d = p[-1] - p[-3]; d /= (np.hypot(*d) or 1)
-        hl, hw = lw * pt_m * 3.2 + 8, lw * pt_m * 2.4 + 6
+        hl, hw = lw * pt_m * 1.6 + 9, lw * pt_m + 3.5
         body = np.vstack([p[:-1], p[-1] - d * hl * .7])
         ax.plot(body[:, 0], body[:, 1], color="white", lw=lw + 2.5, solid_capstyle="round", solid_joinstyle="round", zorder=3)
         ax.plot(body[:, 0], body[:, 1], color=col, lw=lw, solid_capstyle="round", solid_joinstyle="round", zorder=4)
@@ -298,7 +358,7 @@ def fig_junction(dg, rank, M, roads, water):
     for x, h, ha in zip(cols, ["Kierunek", "Linie", "Staje", "Czeka", "Godz. pas."], ["left", "left", "right", "right", "right"]):
         fig.text(x + (0.06 if ha == "right" else 0), y, h.upper(), fontsize=7.8, color=MUTED, fontweight=600, ha=ha)
     for m in moves[:7]:
-        y -= 0.03
+        y -= 0.026
         fig.patches.append(FancyBboxPatch((cols[0], y - 0.002), 0.012, 0.014, boxstyle="round,pad=0,rounding_size=0.002",
                                           transform=fig.transFigure, fc=RAMP(norm(m["stand_s"])), ec="none"))
         fig.text(cols[0] + 0.02, y, move_pl(m["label"]), fontsize=9.5, fontweight=600)
@@ -306,7 +366,7 @@ def fig_junction(dg, rank, M, roads, water):
         fig.text(cols[2] + 0.06, y, f"{m['stop_rate'] * 100:.0f}%", fontsize=9.5, ha="right")
         fig.text(cols[3] + 0.06, y, f"{m['stand_s']:.0f} s", fontsize=9.5, ha="right", fontweight=700)
         fig.text(cols[4] + 0.06, y, pl_num(m["pax_h"]), fontsize=9.5, ha="right")
-    fig.text(0.06, y - 0.03, "Staje = odsetek tramwajów zatrzymanych przed skrzyżowaniem (poza przystankiem). Czeka = średnio na każdy tramwaj.",
+    fig.text(0.06, y - 0.027, "Staje = odsetek tramwajów zatrzymanych przed skrzyżowaniem (poza przystankiem). Czeka = średnio na każdy tramwaj.",
              fontsize=7.8, color=MUTED)
     colorbar(fig, [0.06, 0.335, 0.3, 0.007], norm, "Czekanie na tramwaj, s", [0, 20, 40, 60, 80])
     fig.text(0.42, 0.33, "grubość strzałki = liczba tramwajów na dobę", fontsize=8.5, color=INK2)
