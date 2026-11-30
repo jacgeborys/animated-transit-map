@@ -184,3 +184,4 @@ Run with `py -3.11`. Report artifact: https://claude.ai/artifact/Wrj38hkTvnX8opg
 Part 2 (`network.py` → `corridors.py` → `report_corridors.py`): junction losses per movement (entry → exit arm, 505 junctions),
 street-corridor ranking and speed profiles from a common zero, hour × distance heatmaps, slow stretches, peak capacity,
 animated half-hourly speed map. Artifact: https://claude.ai/artifact/9zjp4u1NUADTCoFtG8784f.
+Part 3: `pngs.py` → Polish PNG set in `live/analysis/_output/png/` (junction cards, corridor rankings, speed strips, hour grids).

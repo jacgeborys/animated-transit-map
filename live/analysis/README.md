@@ -72,6 +72,14 @@ trams from Goworka/Spacerowa lose another 41 s just before at Goworka × Puławs
 Puławska 15–16, Grójecka 14–15, Targowa 12 (slowest). Puławska's slow spots are the same all day (signals, not traffic).
 Report: https://claude.ai/artifact/9zjp4u1NUADTCoFtG8784f (private) — standalone `_output/tram_corridors_<date>.html`.
 
+## Part 3 — Polish PNG set for sharing (`pngs.py`)
+`py -3.11 pngs.py` (~15 s, after `corridors.py`) → `_output/png/`: 01 map of the worst junction movements, 02 junction ranking
+(passenger-h/day, s per passenger, per year, PLN at 25 zł/h), 03 one card per top-16 junction (zoomed diagram over OSM streets +
+movement table), 04 corridor ranking (min/km split), 05 speed strips per corridor from the city-centre end, 06 hour × distance
+grids (Puławska, Grójecka, Targowa, Al. Solidarności, Marszałkowska, Sobieskiego, Światowida), 07 morning-peak speed map,
+08 capacity vs speed. Graded colours use a yellow → orange → pink → red → burgundy ramp (red = worse); fonts Montserrat + Inter.
+Yearly figures = day × 250 working days (assumption, like the load factor).
+
 ## Next
 Buses through the same pipeline; a full week incl. Saturday; before/after around a junction retune; ZTM stop-level
 boardings instead of the load-factor assumption.
