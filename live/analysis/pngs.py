@@ -75,6 +75,11 @@ def move_pl(label):
     return f"{a} {ARW[bo]}" if a == b else f"{a} → {b} {ARW[bo]}"
 
 
+def wrap_move(t, n=24):
+    """Break a long 'A → B ↑' after the arrow so it stays inside its stat column."""
+    return t.replace(" → ", " →\n", 1) if len(t) > n else t
+
+
 def header(fig, title, sub=None, y=0.965):
     fig.text(0.06, y, title, fontsize=25, fontweight=800, family=HEAD, va="top", color=INK, linespacing=1.1)
     if sub:
@@ -295,7 +300,7 @@ def fig_junction(dg, rank, M, roads, water):
     fig.text(0.06, 0.94, dg["name"], fontsize=24 if len(dg["name"]) < 30 else 19, fontweight=800, family=HEAD, va="top")
     stats = [(f"{pl_num(dg['pax_h'])} h", "pasażerów traci\ntu dziennie"),
              (f"{s_pp:.0f} s", "średnio na pasażera\n(każdy przejazd)"),
-             (f"{w['stand_s']:.0f} s", f"najgorszy kierunek:\n{move_pl(w['label'])}"),
+             (f"{w['stand_s']:.0f} s", "najgorszy kierunek:\n" + wrap_move(move_pl(w["label"]))),
              (f"{pl_num(dg['pax_h'] * DAYS * VOT / 1e6, 1)} mln zł", f"rocznie, czas pasażerów\nprzy {VOT} zł/h")]
     for i, (big, small) in enumerate(stats):
         x = 0.06 + i * 0.23
