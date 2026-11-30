@@ -327,13 +327,23 @@ def fig_junction(dg, rank, M, roads, water):
         lw = 2.2 + m["trams"] / 60
         p = offset(p, lanes[k])
         col = RAMP(norm(m["stand_s"]))
-        d = p[-1] - p[-3]; d /= (np.hypot(*d) or 1)
-        hl, hw = lw * pt_m * 1.6 + 9, lw * pt_m + 3.5
-        body = np.vstack([p[:-1], p[-1] - d * hl * .7])
-        ax.plot(body[:, 0], body[:, 1], color="white", lw=lw + 2.5, solid_capstyle="round", solid_joinstyle="round", zorder=3)
-        ax.plot(body[:, 0], body[:, 1], color=col, lw=lw, solid_capstyle="round", solid_joinstyle="round", zorder=4)
+        w_m = lw * pt_m
+        hl, hw = 1.8 * w_m + 12, 2.1 * w_m + 5
+        # walk back hl metres along the path from the tip -> base of the head; shaft ends exactly there
+        seg = np.hypot(*np.diff(p, axis=0).T)
+        back = np.concatenate([[0], np.cumsum(seg[::-1])])          # distance from the tip, vertex by vertex (reversed)
+        k = min(np.searchsorted(back, hl), len(p) - 1)
+        a_, b_ = p[len(p) - k], p[len(p) - k - 1] if k < len(p) else p[0]
+        f = (hl - back[k - 1]) / (seg[len(p) - k - 1] or 1) if k >= 1 else 0
+        base = a_ + (b_ - a_) * min(max(f, 0), 1)
+        d = p[-1] - base; d /= (np.hypot(*d) or 1)
         n = np.array([-d[1], d[0]])
-        ax.add_patch(Polygon([p[-1], p[-1] - d * hl + n * hw / 2, p[-1] - d * hl - n * hw / 2], facecolor=col, edgecolor="white", lw=1, zorder=5))
+        shaft = np.vstack([p[:len(p) - k], base])
+        ext = np.vstack([shaft, base + d * min(2.0, hl * .3)])       # tuck the shaft 2 m into the head (hides the seam)
+        ax.plot(shaft[:, 0], shaft[:, 1], color="white", lw=lw + 2.5, solid_capstyle="butt", solid_joinstyle="round", zorder=3)
+        ax.add_patch(Polygon([p[-1], base + n * hw / 2, base - n * hw / 2], facecolor=col, edgecolor="white", lw=1.2,
+                             joinstyle="miter", zorder=4))
+        ax.plot(ext[:, 0], ext[:, 1], color=col, lw=lw, solid_capstyle="butt", solid_joinstyle="round", zorder=5)
     # arm labels
     arms = []
     for m in moves:
