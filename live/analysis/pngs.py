@@ -588,6 +588,8 @@ def main():
     fig_map(D, J, water)
     fig_ranking(J)
     rank = {r.j: i + 1 for i, r in J.iterrows()}
+    for old in OUT.glob("03_skrz_*.png"):          # ranks / names change between runs -> drop stale cards
+        old.unlink()
     for dg in sorted(D["diagrams"], key=lambda d: rank.get(d["j"], 99)):
         fig_junction(dg, rank.get(dg["j"], 99), M, roads, water)
     CF = corr_frame(D)

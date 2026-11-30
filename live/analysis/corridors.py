@@ -44,6 +44,14 @@ BIN_M = 50
 ANIM_CELL, ANIM_SLOT = 80, 1800
 SLOW_KMH, SLOW_REF_KMH = 25, 35
 CENTRE = (637600, 487350)      # PKiN in EPSG:2180
+# junctions whose signal groups the 45 m clustering splits although trams cross them as one complex
+# (name, x, y, radius m in EPSG:2180): every signal cluster with its centroid inside the radius becomes one junction
+COMPLEXES = [
+    ("Puławska × Rakowiecka × Goworka", 638035, 484620, 90),
+    ("Dw. Wileński (Targowa × Al. Solidarności)", 638810, 489629, 80),
+    ("Rondo Radosława", 635284, 489478, 110),
+]
+MAX_JUNCTION_M = 330           # longest signal-to-signal stretch of one route through a (merged) junction
 COMPASS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]
 
 
@@ -111,8 +119,18 @@ def main():
     sig = sig[np.unique(near[0])]
     sx, sy = shapely.get_x(sig), shapely.get_y(sig)
     lab = DBSCAN(eps=J_EPS, min_samples=1).fit_predict(np.column_stack([sx, sy]))
+    complex_name = {}
+    for name, qx, qy, r in COMPLEXES:
+        cen = pd.DataFrame({"j": lab, "x": sx, "y": sy}).groupby("j")[["x", "y"]].mean()
+        ids = cen.index[np.hypot(cen.x - qx, cen.y - qy) <= r].to_numpy()
+        if len(ids):
+            lab[np.isin(lab, ids)] = ids[0]
+            complex_name[ids[0]] = name
+            print(f"complex {name}: {len(ids)} signal clusters merged")
     J = pd.DataFrame({"j": lab, "x": sx, "y": sy}).groupby("j").agg(x=("x", "mean"), y=("y", "mean"), nodes=("x", "size"))
     J["name"] = [" × ".join(short(p) for p in n.split(" × ")) for n in road_names(gpd.GeoSeries(shapely.points(J.x, J.y), crs=C.CRS))]
+    for j, name in complex_name.items():
+        J.at[j, "name"] = name
     print(f"{len(J)} signalised junctions on the tram network")
 
     by_shape = {k: g for k, g in ns.groupby("shape_id")}
@@ -127,7 +145,7 @@ def main():
         sm = shape_stops[sid]
         for j, grp in pd.DataFrame({"j": lab[k], "m": mm}).groupby("j"):
             lo, hi = grp.m.min(), grp.m.max()
-            if lo - UPSTREAM_M < sm[0] + C.TERMINUS_M or hi > sm[-1] - C.TERMINUS_M or hi - lo > 250:
+            if lo - UPSTREAM_M < sm[0] + C.TERMINUS_M or hi > sm[-1] - C.TERMINUS_M or hi - lo > (MAX_JUNCTION_M if j in complex_name else 250):
                 continue
             cx, cy = J.at[j, "x"], J.at[j, "y"]
             a = g.iloc[min(len(g) - 1, max(0, int((lo - ARM_M) / STEP)))]

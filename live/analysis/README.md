@@ -66,9 +66,13 @@ Report: https://claude.ai/artifact/Wrj38hkTvnX8opgUAxGT7w (private artifact) —
 - **Slow stretches**: 40 m directional cells, p85 moving speed < 25 km/h, > 70 m from stops; lost time vs 35 km/h.
 - **Map**: 80 m directional cells × 30 min, speed without platform dwell; arrows = top 60 movements.
 
-Findings: costliest junction Rondo Kercelak (Okopowa × Solidarności, 21 tram-h/day, all movements 76–95 % stop); worst movement
-Rakowiecka (W) → Al. Niepodległości (N) 97 % stop, 89 s/tram; at Rakowiecka × Puławska only Puławska northbound matters (84 %, 79 s) —
-trams from Goworka/Spacerowa lose another 41 s just before at Goworka × Puławska. Corridors: Światowida 24–25 km/h, Sobieskiego 21–23,
+- **Complexes** (`COMPLEXES` in corridors.py): signal groups the 45 m clustering splits but trams cross as one junction are merged
+  explicitly — Puławska × Rakowiecka × Goworka, Dw. Wileński (Targowa × Al. Solidarności), Rondo Radosława (4 groups). Checked all
+  top-40 junctions for neighbours < 200 m; the rest are minor pedestrian crossings or mid-block signals (Marszałkowska) — not merged.
+
+Findings: costliest junction Puławska × Rakowiecka × Goworka (~1,590 passenger-h/day); worst relation there Puławska straight
+northbound: 93 % of trams stop, 98 s each (Goworka → Puławska N: 41 s). Then Grójecka × Banacha, Dw. Wileński, Rondo Kercelak
+(all movements 76–95 % stop). Worst single movement elsewhere: Rakowiecka (W) → Al. Niepodległości (N) 97 % stop, 89 s/tram. Corridors: Światowida 24–25 km/h, Sobieskiego 21–23,
 Puławska 15–16, Grójecka 14–15, Targowa 12 (slowest). Puławska's slow spots are the same all day (signals, not traffic).
 Report: https://claude.ai/artifact/9zjp4u1NUADTCoFtG8784f (private) — standalone `_output/tram_corridors_<date>.html`.
 
