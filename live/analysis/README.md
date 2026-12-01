@@ -56,6 +56,7 @@ Report: https://claude.ai/artifact/Wrj38hkTvnX8opgUAxGT7w (private artifact) —
 | # | Script | Output | Time |
 |---|--------|--------|------|
 | 7a | `network.py` | `_cache/net_samples_<date>.parquet`: every shape every 10 m with the OSM street it runs on (±120 m mode) | ~10 s |
+| 7a½ | `near_side.py` | `_output/nearside_<date>.csv`, `_cache/nearside_runs_<date>.parquet`: signal wait hidden in near-side platform dwell (Part 2b) | ~1 min |
 | 7b | `corridors.py` | `_output/corridors_<date>.json`, `movements_<date>.csv`, `corridors_<date>.csv`, `slow_<date>.csv` | ~1 min |
 | 7c | `report_corridors.py` | `_output/tram_corridors_<date>.html` (from `report_corridors_template.html`) | <1 s |
 
@@ -76,12 +77,38 @@ northbound: 93 % of trams stop, 98 s each (Goworka → Puławska N: 41 s). Then 
 Puławska 15–16, Grójecka 14–15, Targowa 12 (slowest). Puławska's slow spots are the same all day (signals, not traffic).
 Report: https://claude.ai/artifact/9zjp4u1NUADTCoFtG8784f (private) — standalone `_output/tram_corridors_<date>.html`.
 
+## Part 2b — near-side stops: red time hidden in the platform dwell (`near_side.py`)
+Run **after `network.py`, before `corridors.py`** (`py -3.11 near_side.py`, ~1 min) → `_output/nearside_<date>.csv`,
+`_cache/nearside_runs_<date>.parquet`. `corridors.py` then adds the estimate to each junction movement
+(`ta_config.NEARSIDE_IN_JUNCTIONS = True`; set False for line-only figures). Junction building now lives in
+`corridors.build_junctions()` (shared by both scripts); clusters are `kind = junction` (road signal / tram level crossing
++ two named roads) or `crossing` (pedestrian lights — ignored here, they usually give trams priority).
+
+- **Near-side stop** = road junction's first signal node −5…60 m after the stop point. **Comparison stops** = no signal node
+  of any kind within 100 m after the stop. Baseline = comparison post of the same stop group (`stop_id[:4]`) when it has
+  ≥ 60 dwells, else the comparison stops of the same busyness quartile; peak / off-peak separately.
+- Indicators look at the upper part of the dwell distribution, not the mean: `held_share` = trams standing longer than the
+  baseline p85 (≈ 15 % if the light does nothing), stop p75/p85 vs baseline p75/p85. `hidden_s` = winsorised mean dwell
+  (each stop capped at its own p90 → rushing passengers / mishaps count at most as a long red) minus the baseline's.
+  `hidden_s_low` = conservative variant giving busyness-band stops at least hub-level boarding (18.5 s).
+- **Signal lock**: peak departures and arrivals mod a 60–150 s cycle (Rayleigh n·R²); lock = departure bunching minus
+  arrival bunching at the departures' best cycle (raw departure bunching is inflated by upstream lights and regular
+  headways). Threshold = 95th pct at comparison stops (2.8). Supporting evidence only — actuated signals don't lock.
+- Junction cards: "Czeka" includes the platform wait (marked *); "Staje" stays the line-only stop rate.
+
+Findings 24.11.2026: 218 near-side stops; **300–322 tram-h/day** (≈ 22.7k passenger-h) of platform dwell is signal wait;
+median held share 44 %, 56 % of stops locked to a cycle (mostly 110–120 s). Junction total rises 410 → 731 tram-h/day.
+New top of the ranking: Rondo Dmowskiego (Centrum, +61 s/tram northbound), Rondo Czterdziestolatka (Dw. Centralny),
+Al. Solidarności × Al. Jana Pawła II (Kino Femina, +50…67 s, held 91–99 %); Wawelska × Grójecka enters at #8
+(Wawelska stop +47 / +38 s). Paired examples: Dw. Centralny 30 s median at the far-side post vs 75 s at the near-side one;
+Rondo Radosława 20 s vs 40 s.
+
 ## Part 3 — Polish PNG set for sharing (`pngs.py`)
 `py -3.11 pngs.py` (~15 s, after `corridors.py`) → `_output/png/`: 01 map of the worst junction movements, 02 junction ranking
 (passenger-h/day, s per passenger, per year, PLN at 25 zł/h), 03 one card per top-16 junction (zoomed diagram over OSM streets +
 movement table), 04 corridor ranking (min/km split), 05 speed strips per corridor from the city-centre end, 06 hour × distance
 grids (Puławska, Grójecka, Targowa, Al. Solidarności, Marszałkowska, Sobieskiego, Światowida), 07 morning-peak speed map,
-08 capacity vs speed. Graded colours use a yellow → orange → pink → red → burgundy ramp (red = worse); fonts Montserrat + Inter.
+08 capacity vs speed, 09 near-side stops (dwell vs comparison, signal wait per tram). Graded colours use a yellow → orange → pink → red → burgundy ramp (red = worse); fonts Montserrat + Inter.
 Yearly figures = day × 250 working days (assumption, like the load factor).
 
 ## Next

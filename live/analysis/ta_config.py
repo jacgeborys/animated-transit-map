@@ -64,5 +64,6 @@ FLEET = [
 LOAD_FACTOR      = {"peak": 0.50, "offpeak": 0.25}   # share of nominal places occupied — NOT measured
 PRIORITY_EFFECT  = 0.70     # places.py only: share of stand-still time a working priority would remove
 TARGET_STOP_RATE = 0.10     # scenario: every signal brought to the level of the good ones on the Wilanów line (2-12 %)
+NEARSIDE_IN_JUNCTIONS = True  # corridors.py adds near_side.py's platform signal wait to the junctions (estimate)
 ACCEL_PENALTY_S  = 8        # extra seconds a stop-and-go costs beyond standing still (braking + accelerating)
 VALUE_OF_TIME_PLN_H = 25    # passenger value of time, PLN per hour (order of magnitude, for illustration)

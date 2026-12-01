@@ -40,6 +40,12 @@ def load_signals():
     return shapely.points(g.geometry.x.to_numpy(), g.geometry.y.to_numpy())
 
 
+def signal_tags():
+    """OSM tags of the nodes, in the same order as load_signals()."""
+    d = json.loads((C.CACHE / "signals.json").read_text(encoding="utf-8"))
+    return [e.get("tags", {}) for e in d["elements"] if e["type"] == "node"]
+
+
 def signal_points(L, sig, tree, stops_m):
     near = tree.query(L, predicate="dwithin", distance=SIG_SNAP_M)
     if not len(near):

@@ -7,6 +7,8 @@ Junction movements
     exit arm = 100 m after the last one. Movement = (junction, entry arm, exit arm), pooled over all lines.
   * A stand-still away from a platform belongs to the first junction downstream within 120 m (each counted once).
   * Per movement: trams through, stop rate, standing s per tram, tram-h, passenger-h (load-factor assumption).
+  * + signal wait hidden in the dwell at a near-side platform (near_side.py, if run first): added to standing s,
+    tram-h and passenger-h; stop rate stays the line-only measurement, held_rate = share held at the platform.
 
 Corridors
   * Streets carrying > CORR_MIN_TKM tram-km/day, split into spatially separate parts, >= 1.2 km long.
@@ -32,7 +34,7 @@ from sklearn.cluster import DBSCAN
 
 import ta_config as C
 import ta_common as T
-from signals import load_signals
+from signals import load_signals, signal_tags
 from places import road_names
 
 STEP = 10                      # network.py sample step
@@ -94,29 +96,19 @@ def lf(t):
     return np.where(T.peak(t), C.LOAD_FACTOR["peak"], C.LOAD_FACTOR["offpeak"])
 
 
-def main():
-    trips, st, shp = T.load_gtfs()
-    geoms = T.shape_lines(shp)
-    obs = pd.read_parquet(C.CACHE / f"trips_obs_{C.DATE}.parquet")
-    obs["places"] = obs.places.fillna(200)
-    ns = pd.read_parquet(C.CACHE / f"net_samples_{C.DATE}.parquet")
-    ns["idx"] = np.rint(ns.m / STEP).astype(int)
-    iv = pd.read_parquet(C.CACHE / f"intervals_{C.DATE}.parquet")
-    iv = iv[~iv.anomaly & (iv.dm < 250)].join(obs.set_index("trip_id")[["shape_id", "route_id", "places"]], on="trip_id")
-    iv["idx"] = np.rint((iv.m + iv.dm / 2) / STEP).astype(int)
-    iv = iv.merge(ns[["shape_id", "idx", "street"]], on=["shape_id", "idx"], how="left")
-    print(f"{len(iv):,} intervals")
+def build_junctions(ns, geoms, shape_stops):
+    """Signalised junctions on the tram network and every shape's pass through them.
 
-    rep_trip = obs.groupby("shape_id").trip_id.first()
-    stop_m = {k: g.m.to_numpy() for k, g in st[st.trip_id.isin(rep_trip.values)].groupby("trip_id")}
-    shape_stops = {sid: stop_m[t] for sid, t in rep_trip.items()}
-    st_sh = st[st.trip_id.isin(rep_trip.values)].merge(rep_trip.rename("trip_id").reset_index(), on="trip_id")
-
-    # ===================================================================== junctions
+    Returns J (one row per junction: x, y, nodes, name, kind), JS (shape_id, j, lo, hi, arms, plat) and by_shape
+    (net samples per shape). kind = 'junction' if the cluster has a road signal / tram level crossing AND two named
+    roads meet there, else 'crossing' (pedestrian lights, usually with tram priority).
+    """
     sig = load_signals()
+    tags = signal_tags()
     allpts = shapely.points(ns.x, ns.y)
     near = shapely.STRtree(allpts).query(sig, predicate="dwithin", distance=J_SNAP)
-    sig = sig[np.unique(near[0])]
+    keep = np.unique(near[0])
+    sig, tags = sig[keep], [tags[i] for i in keep]
     sx, sy = shapely.get_x(sig), shapely.get_y(sig)
     lab = DBSCAN(eps=J_EPS, min_samples=1).fit_predict(np.column_stack([sx, sy]))
     complex_name = {}
@@ -131,7 +123,10 @@ def main():
     J["name"] = [" × ".join(short(p) for p in n.split(" × ")) for n in road_names(gpd.GeoSeries(shapely.points(J.x, J.y), crs=C.CRS))]
     for j, name in complex_name.items():
         J.at[j, "name"] = name
-    print(f"{len(J)} signalised junctions on the tram network")
+    road = pd.Series([t.get("highway") == "traffic_signals" or t.get("railway") == "tram_level_crossing" for t in tags]).groupby(lab).any()
+    J["kind"] = np.where(road.reindex(J.index).fillna(False) & (J.name.str.contains(" × ") | J.index.isin(list(complex_name))),
+                         "junction", "crossing")
+    print(f"{len(J)} signalised junctions on the tram network ({(J.kind == 'junction').sum()} road junctions)")
 
     by_shape = {k: g for k, g in ns.groupby("shape_id")}
     jrows = []          # (shape, junction, lo, hi, entry, exit)
@@ -154,6 +149,29 @@ def main():
             jrows.append((sid, j, lo, hi, short(a.street), compass(a.x - cx, a.y - cy),
                           short(b.street), compass(b.x - cx, b.y - cy), plat))
     JS = pd.DataFrame(jrows, columns=["shape_id", "j", "lo", "hi", "in_st", "in_c", "out_st", "out_c", "plat"])
+
+    return J, JS, by_shape
+
+
+def main():
+    trips, st, shp = T.load_gtfs()
+    geoms = T.shape_lines(shp)
+    obs = pd.read_parquet(C.CACHE / f"trips_obs_{C.DATE}.parquet")
+    obs["places"] = obs.places.fillna(200)
+    ns = pd.read_parquet(C.CACHE / f"net_samples_{C.DATE}.parquet")
+    ns["idx"] = np.rint(ns.m / STEP).astype(int)
+    iv = pd.read_parquet(C.CACHE / f"intervals_{C.DATE}.parquet")
+    iv = iv[~iv.anomaly & (iv.dm < 250)].join(obs.set_index("trip_id")[["shape_id", "route_id", "places"]], on="trip_id")
+    iv["idx"] = np.rint((iv.m + iv.dm / 2) / STEP).astype(int)
+    iv = iv.merge(ns[["shape_id", "idx", "street"]], on=["shape_id", "idx"], how="left")
+    print(f"{len(iv):,} intervals")
+
+    rep_trip = obs.groupby("shape_id").trip_id.first()
+    stop_m = {k: g.m.to_numpy() for k, g in st[st.trip_id.isin(rep_trip.values)].groupby("trip_id")}
+    shape_stops = {sid: stop_m[t] for sid, t in rep_trip.items()}
+    st_sh = st[st.trip_id.isin(rep_trip.values)].merge(rep_trip.rename("trip_id").reset_index(), on="trip_id")
+
+    J, JS, by_shape = build_junctions(ns, geoms, shape_stops)
 
     # assign line stand-stills to the first junction downstream (within UPSTREAM_M)
     stand = iv[iv.stand & (iv.zone == "line")]
@@ -184,16 +202,32 @@ def main():
     P = P.join(JS[["j", "in_st", "in_c", "out_st", "out_c", "plat"]], on="jrow")
     P["peak"] = T.peak(P.t)
     P["stopped"] = P.stand_s > 0
+    P["stand_line_s"] = P.stand_s
+    # signal wait hidden in the dwell at a near-side platform (near_side.py) belongs to the junction too
+    P = P.join(JS[["shape_id"]], on="jrow")
+    nsf = C.CACHE / f"nearside_runs_{C.DATE}.parquet"
+    if C.NEARSIDE_IN_JUNCTIONS and nsf.exists():
+        R = pd.read_parquet(nsf).groupby(["shape_id", "j", "trip_id"]).agg(plat_wait_s=("hidden_s", "sum"), held=("held", "max"))
+        P = P.join(R, on=["shape_id", "j", "trip_id"])
+        print(f"near-side platform signal wait added: {P.plat_wait_s.sum() / 3600:.0f} tram-h")
+    else:
+        P["plat_wait_s"], P["held"] = 0.0, False
+        print("near-side platform signal wait NOT included (run near_side.py first / NEARSIDE_IN_JUNCTIONS)")
+    P["plat_wait_s"] = P.plat_wait_s.fillna(0.0)
+    P["held"] = P.held.fillna(False).astype(bool)
+    P["stand_s"] = P.stand_s + P.plat_wait_s
+    P["pax_s"] = P.pax_s + P.plat_wait_s * P.places * lf(P.t)
 
     mk = ["j", "in_st", "in_c", "out_st", "out_c"]
     M = P.groupby(mk).agg(trams=("trip_id", "size"), stop_rate=("stopped", "mean"), stand_s=("stand_s", "mean"),
+                          stand_line_s=("stand_line_s", "mean"), plat_wait_s=("plat_wait_s", "mean"), held_rate=("held", "mean"),
                           tram_h=("stand_s", lambda v: v.sum() / 3600), pax_h=("pax_s", lambda v: v.sum() / 3600),
                           plat=("plat", "max"), lines=("route_id", lambda v: sorted(set(v), key=lambda x: (len(x), x))),
                           dest=("dest", lambda v: list(v.value_counts().index[:8])))
     pk = P[P.peak].groupby(mk).agg(peak_stop_rate=("stopped", "mean"), peak_stand_s=("stand_s", "mean"))
     M = M.join(pk).reset_index()
     M = M[M.trams >= 30]
-    M["wait_if_stopped_s"] = M.stand_s / M.stop_rate.replace(0, np.nan)
+    M["wait_if_stopped_s"] = M.stand_line_s / M.stop_rate.replace(0, np.nan)
     M = M.join(J[["name", "x", "y"]], on="j")
     M["movement"] = np.where(M.in_st == M.out_st, M.in_st + " " + M.in_c + "→" + M.out_c,
                              M.in_st + " (" + M.in_c + ") → " + M.out_st + " (" + M.out_c + ")")
@@ -234,6 +268,7 @@ def main():
                        "stand_s": round(r.stand_s, 1), "tram_h": round(r.tram_h, 2), "pax_h": round(r.pax_h, 1),
                        "peak_stop_rate": None if pd.isna(r.peak_stop_rate) else round(r.peak_stop_rate, 3),
                        "wait_s": None if pd.isna(r.wait_if_stopped_s) else round(r.wait_if_stopped_s, 0), "plat": bool(r.plat),
+                       "plat_wait_s": round(r.plat_wait_s, 1), "held_rate": round(r.held_rate, 3),
                        "dest": r.dest})
         names = sorted(set(sel.street.dropna().map(short)))
         diagrams.append({"j": int(j), "name": jr["name"], "x": cx, "y": cy, "tram_h": round(jr.tram_h, 1),

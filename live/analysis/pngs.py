@@ -9,6 +9,7 @@ Step 8 — Polish PNG set for sharing (no claude.ai login needed). Reads the out
   06_godziny_<street>.png       hour x distance speed grid for selected corridors
   07_mapa_szczyt.png            network speed in the morning peak
   08_pojemnosc_vs_predkosc.png  peak capacity against speed per corridor & direction
+  09_przystanki_przed_skrzyzowaniem.png  near-side stops: dwell vs comparison stops, signal wait hidden in it (near_side.py)
 
 Colour ramp for graded values: yellow -> orange -> pink -> red -> burgundy ("red = worse"), similar to CARTO SunsetDark / cmocean matter.
 Output: _output/png/   Usage: py -3.11 live/analysis/pngs.py
@@ -380,9 +381,14 @@ def fig_junction(dg, rank, M, roads, water):
         fig.text(cols[1], y, " ".join(m["lines"]), fontsize=9.2, color=INK2)
         fig.text(cols[2] + 0.06, y, f"{m['stop_rate'] * 100:.0f}%", fontsize=9.5, ha="right")
         fig.text(cols[3] + 0.06, y, f"{m['stand_s']:.0f} s", fontsize=9.5, ha="right", fontweight=700)
+        if m.get("plat_wait_s", 0) >= 3:
+            fig.text(cols[3] + 0.062, y + 0.004, "*", fontsize=9, color=INK2, ha="left")
         fig.text(cols[4] + 0.06, y, pl_num(m["pax_h"]), fontsize=9.5, ha="right")
     fig.text(0.06, y - 0.027, "Staje = odsetek tramwajów zatrzymanych przed skrzyżowaniem (poza przystankiem). Czeka = średnio na każdy tramwaj.",
              fontsize=7.8, color=MUTED)
+    if any(m.get("plat_wait_s", 0) >= 3 for m in moves[:7]):
+        fig.text(0.06, y - 0.045, "* w tym czekanie na zielone na przystanku tuż przed skrzyżowaniem (szacunek: postój dłuższy niż na "
+                 "przystankach bez świateł)", fontsize=7.8, color=MUTED)
     colorbar(fig, [0.06, 0.335, 0.3, 0.007], norm, "Czekanie na tramwaj, s", [0, 20, 40, 60, 80])
     fig.text(0.42, 0.33, "grubość strzałki = liczba tramwajów na dobę", fontsize=8.5, color=INK2)
     footer(fig)
@@ -581,6 +587,67 @@ def fig_scatter(D):
     save(fig, "08_pojemnosc_vs_predkosc.png")
 
 
+# ======================================================================================= 09 near-side stops
+def fig_nearside():
+    f = C.OUT / f"nearside_{C.DATE}.csv"
+    if not f.exists():
+        print("   (no nearside csv - run near_side.py)")
+        return
+    N = pd.read_csv(f, dtype={"stop_id": str})
+    top = N.sort_values("pax_h", ascending=False).head(15).iloc[::-1].reset_index(drop=True)
+    fig = plt.figure(figsize=(8, 10.4))
+    header(fig, "Przystanek przed skrzyżowaniem:\ntramwaj stoi, bo ma czerwone",
+           f"Na {len(N)} przystankach tuż przed skrzyżowaniem tramwaje stoją dłużej, niż trwa\n"
+           f"wymiana pasażerów. Łącznie ok. {pl_num(N.tram_h_low.sum())}–{pl_num(N.tram_h.sum())} godzin tramwajów dziennie\n"
+           f"(≈ {pl_num(N.pax_h.sum() / 1000, 1)} tys. godzin pasażerów) — doliczone w rankingu skrzyżowań.")
+    ax = fig.add_axes([0.40, 0.115, 0.34, 0.60])
+    norm = Normalize(0, 60)
+    y = np.arange(len(top))
+    xmax = 130
+    for yi, r in zip(y, top.itertuples()):
+        ax.plot([r.b_p50, r.b_p85], [yi, yi], color="#d2d3d0", lw=13, solid_capstyle="butt", zorder=1)
+        ax.plot([r.p50, min(r.p85, xmax)], [yi, yi], color="white", lw=9.5, solid_capstyle="round", zorder=2)
+        ax.plot([r.p50, min(r.p85, xmax)], [yi, yi], color=RAMP(norm(r.hidden_s)), lw=7, solid_capstyle="round", zorder=3)
+        ax.plot([r.p75], [yi], marker="|", ms=8, mew=1.8, color="white", zorder=4)
+    ax.set_xlim(0, xmax); ax.set_ylim(-0.7, len(top) - 0.3)
+    ax.set_xticks([0, 30, 60, 90, 120]); ax.set_xticklabels(["0", "30", "60", "90", "120 s"], fontsize=8.5)
+    ax.tick_params(axis="x", length=0, pad=4)
+    for xv in (30, 60, 90, 120):
+        ax.axvline(xv, color=RULE, lw=0.6, zorder=0)
+    ax.set_yticks([])
+    for s in ax.spines.values():
+        s.set_visible(False)
+    for yi, r in zip(y, top.itertuples()):
+        ax.text(-0.04, yi + 0.17, f"{r.stop_name} {ARW.get(r.dir, '')}", transform=ax.get_yaxis_transform(), ha="right",
+                va="center", fontsize=9.6, fontweight=700)
+        jn = r.junction if len(r.junction) <= 34 else r.junction[:33] + "…"
+        ax.text(-0.04, yi - 0.22, f"przed: {jn} · {r.lines}", transform=ax.get_yaxis_transform(), ha="right",
+                va="center", fontsize=6.9, color=MUTED)
+    ax2 = fig.add_axes([0.76, 0.115, 0.22, 0.60], sharey=ax); ax2.axis("off")
+    for yi, r in zip(y, top.itertuples()):
+        ax2.text(0.02, yi, f"{r.held_share * 100:.0f}%", fontsize=9.6, va="center")
+        ax2.text(0.36, yi, f"+{r.hidden_s:.0f} s", fontsize=9.6, va="center", fontweight=700)
+        ax2.text(1.0, yi, pl_num(r.pax_h), fontsize=9.6, va="center", ha="right")
+    for x, t, ha in ((0.02, "stoi za\ndługo", "left"), (0.36, "czeka\n(śr.)", "left"), (1.0, "godz. pas.\n/ dobę", "right")):
+        ax2.text(x, len(top) - 0.35, t.upper(), fontsize=6.8, color=MUTED, fontweight=600, va="bottom", ha=ha, linespacing=1.2)
+    ax.text(0, len(top) - 0.35, "POSTÓJ NA PRZYSTANKU", fontsize=6.8, color=MUTED, fontweight=600, va="bottom")
+    # key
+    kx, ky = 0.06, 0.765
+    fig.patches.append(FancyBboxPatch((kx, ky), 0.05, 0.011, boxstyle="round,pad=0,rounding_size=0.004", transform=fig.transFigure,
+                                      fc=RULE, ec="none"))
+    fig.text(kx + 0.06, ky + 0.0055, "zwykły postój (bez świateł)", fontsize=8.3, color=INK2, va="center")
+    fig.patches.append(FancyBboxPatch((kx, ky - 0.022), 0.05, 0.011, boxstyle="round,pad=0,rounding_size=0.005",
+                                      transform=fig.transFigure, fc=RAMP(0.75), ec="none"))
+    fig.text(kx + 0.06, ky - 0.0165, "ten przystanek (kreska = 75. perc.)", fontsize=8.3, color=INK2, va="center")
+    fig.text(kx, ky - 0.040, "paski: od mediany do 85. percentyla", fontsize=7.6, color=MUTED, va="center")
+    colorbar(fig, [0.60, 0.755, 0.34, 0.008], norm, "Czekanie na zielone, s na tramwaj", [0, 20, 40, 60])
+    fig.text(0.06, 0.087,"Stoi za długo = odsetek tramwajów stojących dłużej niż 85% postojów na porównywalnych przystankach bez świateł\n"
+             "(spodziewane ok. 15%). Czeka = średnia nadwyżka postoju; najdłuższe 10% postojów przycięte (spóźnieni pasażerowie, awarie).",
+             fontsize=7.2, color=MUTED, va="top", linespacing=1.4)
+    footer(fig)
+    save(fig, "09_przystanki_przed_skrzyzowaniem.png")
+
+
 def main():
     D, M, J = load()
     allp = np.concatenate([np.array(l) for l in D["net"]])
@@ -606,6 +673,7 @@ def main():
             fig_hours(c)
     fig_peak_map(D, water)
     fig_scatter(D)
+    fig_nearside()
 
 
 if __name__ == "__main__":
