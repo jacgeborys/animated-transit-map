@@ -44,6 +44,16 @@ ARW = {"N": "↑", "NE": "↗", "E": "→", "SE": "↘", "S": "↓", "SW": "↙"
 FOOT = ("Dane: GPS tramwajów ZTM, rozkład GTFS (mkuran.pl), OpenStreetMap · wtorek 24.11.2026\n"
         "Godziny pasażerów = szacunek (napełnienie 50% miejsc w szczycie, 25% poza nim)")
 DAYS = 250                      # working days per year, for the yearly figure
+# display names for junctions people know by another name (headers, file names, lists)
+NAMES = {
+    "Rondo Czterdziestolatka × Al. Jana Pawła II": "Rondo Czterdziestolatka (Dworzec Centralny)",
+    "Rondo Dmowskiego × Al. Jerozolimskie": "Rondo Dmowskiego (Centrum)",
+    "Pl. Unii Lubelskiej × Boya-Żeleńskiego": "Plac Unii Lubelskiej",
+}
+
+
+def disp(name):
+    return NAMES.get(name, name)
 VOT = C.VALUE_OF_TIME_PLN_H
 
 
@@ -56,7 +66,7 @@ def slug(s):
     t = s.lower()
     for a, b in zip("ąćęłńóśźż ×.", "acelnoszz__ "):
         t = t.replace(a, b)
-    return re.sub(r"[^a-z0-9]+", "_", t).strip("_")[:40]
+    return re.sub(r"[^a-z0-9]+", "_", t).strip("_")[:60]
 
 
 def parse_move(label):
@@ -116,6 +126,9 @@ def save(fig, name):
 def load():
     D = json.loads((C.OUT / f"corridors_{C.DATE}.json").read_text(encoding="utf-8"))
     M = pd.read_csv(C.OUT / f"movements_{C.DATE}.csv")
+    M["name"] = M.name.map(disp)
+    for dg in D["diagrams"]:
+        dg["name"] = disp(dg["name"])
     J = M.groupby(["j", "name"]).agg(tram_h=("tram_h", "sum"), pax_h=("pax_h", "sum"), trams=("trams", "sum"),
                                      x=("x", "first"), y=("y", "first")).reset_index()
     J["s_per_pax"] = J.tram_h * 3600 / J.trams
@@ -156,34 +169,64 @@ def fig_map(D, J, water):
     header(fig, f"Tramwaje stoją na światłach\n{pl_num(T['junction_h'])} godzin dziennie",
            f"To ok. {pl_num(T['junction_pax_h'] / 1000)} tys. godzin pasażerów w jeden dzień roboczy.\n"
            f"Strzałki: kierunki przejazdu, które tracą najwięcej czasu.", y=0.965)
-    ax = fig.add_axes([0.02, 0.27, 0.96, 0.50])
+    ax = fig.add_axes([0.02, 0.29, 0.96, 0.49])
     ax.set_aspect("equal", adjustable="datalim"); ax.axis("off")
-    allp = np.concatenate([np.array(l) for l in D["net"]])
-    x0, y0 = allp.min(0); x1, y1 = allp.max(0)
+    # zoom: the ten costliest junctions + margin
+    top = J.head(10)
+    vx0, vx1 = top.x.min() - 1300, top.x.max() + 1300
+    vy0, vy1 = top.y.min() - 1100, top.y.max() + 1100
+    inside = lambda x, y: vx0 + 300 < x < vx1 - 300 and vy0 + 300 < y < vy1 - 300
     if len(water):
         water.plot(ax=ax, color=WATER, linewidth=0, zorder=1)
-    draw_net(ax, D, lw=1.1)
-    arr = sorted(D["arrows"][:45], key=lambda r: r["pax_h"])
+    draw_net(ax, D, lw=1.6)
+    arr = sorted([r for r in D["arrows"][:45] if inside(r["x1"], r["y1"])], key=lambda r: r["pax_h"])
     norm = Normalize(0, 80)
     for r in arr:
         ux, uy = r["x1"] - r["x0"], r["y1"] - r["y0"]
         n = np.hypot(ux, uy) or 1
         s = np.sqrt(r["pax_h"] / 100)
-        arrow_patch(ax, r["x1"], r["y1"], ux / n, uy / n, 380 + 260 * s, 90 + 70 * s, RAMP(norm(r["stand_s"])))
-    used = []
-    for i, r in J.head(10).iterrows():
-        dx = 700 if any(np.hypot(r.x - ux, r.y - uy) < 900 for ux, uy in used) else -700
+        arrow_patch(ax, r["x1"], r["y1"], ux / n, uy / n, 170 + 120 * s, 40 + 32 * s, RAMP(norm(r["stand_s"])))
+    # the smoothest busy junction movements in view, teal
+    best, seen = [], set()
+    for r in D.get("best_arrows", []):
+        if inside(r["x1"], r["y1"]) and r["stop_rate"] < 0.05 and r["name"] not in seen and len(best) < 4:
+            best.append(r); seen.add(r["name"])
+    for k, r in enumerate(best):
+        ux, uy = r["x1"] - r["x0"], r["y1"] - r["y0"]
+        n = np.hypot(ux, uy) or 1
+        arrow_patch(ax, r["x1"], r["y1"], ux / n, uy / n, 330, 95, C_PLAT, z=6)
+    used, marks = [], []
+    for i, r in top.iterrows():
+        dx = 420 if any(np.hypot(r.x - ux, r.y - uy) < 700 for ux, uy in used) else -420
         used.append((r.x, r.y))
-        ax.annotate(str(i + 1), (r.x, r.y), xytext=(r.x + dx, r.y + 550), fontsize=9.5, fontweight=700, color="white", ha="center", va="center",
+        marks += [(r.x + dx, r.y + 380), (r.x, r.y)]
+        ax.annotate(str(i + 1), (r.x, r.y), xytext=(r.x + dx, r.y + 380), fontsize=9.5, fontweight=700, color="white", ha="center", va="center",
                     bbox=dict(boxstyle="circle,pad=0.25", fc=INK, ec="none"), arrowprops=dict(arrowstyle="-", color=INK, lw=0.6), zorder=8)
-    ax_ = np.array([[r["x1"], r["y1"]] for r in arr])
-    ax.set_xlim(ax_[:, 0].min() - 1500, ax_[:, 0].max() + 1500); ax.set_ylim(ax_[:, 1].min() - 1200, ax_[:, 1].max() + 1200)
-    # legend list
-    lx, ly = 0.06, 0.19
+    for k, r in enumerate(best):                       # teal letter on the side clearest of the numbered markers
+        cands = [(r["x1"] + ox, r["y1"] + oy) for ox, oy in ((330, -330), (-330, -330), (330, 330), (-330, 330))]
+        cands = [c for c in cands if vy0 + 400 < c[1] < vy1 - 450] or cands
+        tx, ty = max(cands, key=lambda c: min(np.hypot(c[0] - mx, c[1] - my) for mx, my in marks))
+        marks.append((tx, ty))
+        ax.annotate("ABCD"[k], (r["x1"], r["y1"]), xytext=(tx, ty), fontsize=8.5, fontweight=700, color="white",
+                    ha="center", va="center", bbox=dict(boxstyle="circle,pad=0.25", fc=C_PLAT, ec="none"),
+                    arrowprops=dict(arrowstyle="-", color=C_PLAT, lw=0.6), zorder=8)
+    ax.set_xlim(vx0, vx1); ax.set_ylim(vy0, vy1)
+    ax.plot([vx1 - 1200, vx1 - 200], [vy0 + 250, vy0 + 250], color=INK2, lw=1.5, zorder=9)
+    ax.text(vx1 - 700, vy0 + 330, "1 km", fontsize=8, ha="center", color=INK2, zorder=9)
+    # legend lists
+    lx, ly = 0.06, 0.235
     fig.text(lx, ly + 0.03, "Najdroższe skrzyżowania (godzin pasażerów dziennie)", fontsize=9.5, fontweight=600, color=INK2)
-    for i, r in J.head(10).iterrows():
+    for i, r in top.iterrows():
         col, row = i // 5, i % 5
-        fig.text(lx + col * 0.46, ly - row * 0.022, f"{i + 1}. {r['name']} — {pl_num(r.pax_h)}", fontsize=8.6, color=INK)
+        fig.text(lx + col * 0.46, ly - row * 0.020, f"{i + 1}. {r['name']} — {pl_num(r.pax_h)}", fontsize=8.6, color=INK)
+    if best:
+        by = ly - 5 * 0.020 - 0.012
+        fig.text(lx, by, "Przykłady płynnego przejazdu (ruchliwe, prawie nikt nie staje)", fontsize=9.5, fontweight=600, color=C_PLAT)
+        for k, r in enumerate(best):
+            col, row = k % 2, k // 2
+            fig.text(lx + col * 0.46, by - 0.024 - row * 0.020,
+                     f"{'ABCD'[k]}. {disp(r['name'])} {ARW[parse_move(r['label'])[3]]} — {r['trams']} tramw., staje {r['stop_rate'] * 100:.0f}%",
+                     fontsize=8.6, color=INK)
     colorbar(fig, [0.06, 0.79, 0.3, 0.010], norm, "Średnie czekanie na tramwaj, s", [0, 20, 40, 60, 80])
     fig.text(0.42, 0.785, "wielkość strzałki = łączny czas pasażerów", fontsize=8.5, color=INK2)
     footer(fig)
@@ -553,36 +596,73 @@ def fig_scatter(D):
     rows = []
     for c in D["corridors"]:
         for k, d in c["dirs"].items():
-            rows.append({"street": c["street"], "k": k, "x": d["peak_places_h"], "y": d["avg_kmh"], "pax": d["pax_h_line"], "line": d["min_per_km"]["line"]})
+            rows.append({"street": c["street"], "k": k, "x": d["peak_places_h"], "y": d["avg_kmh"], "pax": d["pax_h_signal"],
+                         "line": d["min_km_signal"]})
     P = pd.DataFrame(rows)
     fig = plt.figure(figsize=(8, 10))
     header(fig, "Najwięcej ludzi wiozą\nnajwolniejsze ulice",
-           "Kropka = ulica w jednym kierunku. Wielkość = godziny pasażerów stracone poza przystankami.\n"
-           "Prawy dolny róg: tu priorytet dla tramwajów pomoże najwięcej osobom.")
-    ax = fig.add_axes([0.12, 0.10, 0.82, 0.62])
-    norm = Normalize(0, 1)
-    ax.scatter(P.x, P.y, s=20 + P.pax * 1.1, c=[RAMP(norm(v)) for v in P.line], edgecolor="white", lw=1.2, alpha=0.95, zorder=3)
-    lab = pd.concat([P.sort_values("pax", ascending=False).head(9), P[P.street.isin(["Światowida", "Sobieskiego"]) & (P.k == "in")]])
+           "Kropka = ulica w jednym kierunku. Wielkość = godziny pasażerów stracone na światłach\n"
+           "(także na przystanku tuż przed skrzyżowaniem). Prawy dolny róg: tu priorytet\ndla tramwajów pomoże najwięcej osobom.")
+    ax = fig.add_axes([0.12, 0.10, 0.82, 0.60])
+    norm = Normalize(0, 1.4)
+    ax.scatter(P.x, P.y, s=20 + P.pax * 0.7, c=[RAMP(norm(v)) for v in P.line], edgecolor="white", lw=1.2, alpha=0.95, zorder=3)
+    lab = pd.concat([P.sort_values("pax", ascending=False).head(9), P[P.street.isin(["Światowida", "Sobieskiego"]) & (P.k == "in")],
+                     P[P.street.isin(["Targowa", "Woronicza"])]]).drop_duplicates(["street", "k"])
+    # the crowded big-and-slow group: numbers inside the dots + a key in the empty upper right
+    crowd = lab[(lab.x > 8500) & (lab.y < 17.5)].sort_values("pax", ascending=False)
+    lab = lab.drop(crowd.index)
+    key_y = 0.97
+    ax.text(0.70, key_y, "NAJWIĘCEJ GODZIN NA ŚWIATŁACH", transform=ax.transAxes, fontsize=7.6, color=MUTED, fontweight=600, va="top")
+    for n, r in enumerate(crowd.itertuples(), 1):
+        ax.text(r.x, r.y, str(n), ha="center", va="center", fontsize=8.5, fontweight=800, color="white", zorder=6)
+        ax.text(0.70, key_y - 0.035 * n, f"{n}  {r.street} {'↗' if r.k == 'out' else '↙'} · {pl_num(r.pax)} h",
+                transform=ax.transAxes, fontsize=8.8, fontweight=600, va="top", color=INK)
+    ax.set_ylim(P.y.min() - 1.1, ax.get_ylim()[1])
     placed = []
     fig.canvas.draw()
+    dots = [(ax.transData.transform((x, y)), np.sqrt(20 + p * 0.7) / 2 * fig.dpi / 72) for x, y, p in zip(P.x, P.y, P.pax)]
     for r in lab.sort_values("y", ascending=False).itertuples():
-        off = 9 + np.sqrt(20 + r.pax * 1.1) / 2
-        for _ in range(30):
-            t = ax.annotate(f"{r.street} {'↗' if r.k == 'out' else '↙'}", (r.x, r.y), xytext=(0, off), textcoords="offset points",
-                            ha="center", fontsize=8.8, fontweight=600, zorder=5, arrowprops=dict(arrowstyle="-", color=MUTED, lw=0.5) if off > 30 else None,
-                            bbox=dict(boxstyle="round,pad=0.15", fc=BG, ec="none", alpha=0.8))
+        base = 9 + np.sqrt(20 + r.pax * 0.7) / 2
+        # twin direction of the same street just above -> label this one below
+        below = bool(((P.street == r.street) & (P.k != r.k) & (P.y > r.y) & (P.y - r.y < 1.5) & ((P.x - r.x).abs() < 800)).any())
+        own = ax.transData.transform((r.x, r.y))
+        cands = sorted(((dx, sg * (base + dy)) for dy in range(0, 140, 7) for dx in (0, -45, 45, -90, 90) for sg in (1, -1)),
+                       key=lambda c: np.hypot(c[0], c[1]) + ((4 if c[1] < 0 else 0) if not below else (0 if c[1] < 0 else 60)))
+        fallback = None
+        abox = ax.get_window_extent()
+        for dx, off in cands:
+            t = ax.annotate(f"{r.street} {'↗' if r.k == 'out' else '↙'}", (r.x, r.y), xytext=(dx, off), textcoords="offset points",
+                            ha="center", va="bottom" if off > 0 else "top", fontsize=8.8, fontweight=600, zorder=5,
+                            arrowprops=dict(arrowstyle="-", color=INK, lw=0.8, shrinkA=0, shrinkB=2) if (abs(off) > base + 4 or dx) else None,
+                            bbox=dict(boxstyle="round,pad=0.15", fc=BG, ec="none", alpha=0.85))
             bb = t.get_window_extent(fig.canvas.get_renderer()).expanded(1.05, 1.15)
-            if not any(bb.overlaps(q) for q in placed):
-                placed.append(bb); break
-            t.remove(); off += 7
+            ok = (abox.x0 <= bb.x0 and bb.x1 <= abox.x1 + 40 and abox.y0 <= bb.y0 and bb.y1 <= abox.y1 + 30
+                  and not any(bb.overlaps(q) for q in placed))
+            if ok:
+                clear = True
+                for (cx, cy), rad in dots:
+                    if abs(cx - own[0]) < 1 and abs(cy - own[1]) < 1:
+                        continue
+                    nx, ny = min(max(cx, bb.x0), bb.x1), min(max(cy, bb.y0), bb.y1)
+                    if np.hypot(nx - cx, ny - cy) < rad:
+                        clear = False; break
+                if clear:
+                    if fallback:
+                        fallback[0].remove()
+                    placed.append(bb); fallback = None; break
+                if fallback is None:
+                    fallback = (t, bb); continue
+            t.remove()
+        if fallback:
+            placed.append(fallback[1])
     ax.set_xlabel("miejsc na godzinę w porannym szczycie (najbardziej obciążony odcinek)", fontsize=9.5)
     ax.set_ylabel("średnia prędkość, km/h", fontsize=9.5)
     ax.xaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda v, _: pl_num(v)))
     ax.grid(color=RULE, lw=0.6); ax.set_axisbelow(True)
     for sp in ("top", "right"):
         ax.spines[sp].set_visible(False)
-    colorbar(fig, [0.06, 0.785, 0.3, 0.010], norm, "Stanie poza przystankiem, min/km", [0, 0.5, 1], fmt=lambda v: pl_num(v, 1))
-    fig.text(0.42, 0.78, "↗ od centrum   ↙ do centrum", fontsize=8.5, color=INK2)
+    colorbar(fig, [0.06, 0.765, 0.3, 0.010], norm, "Czekanie na światłach, min/km", [0, 0.5, 1, 1.4], fmt=lambda v: pl_num(v, 1))
+    fig.text(0.42, 0.76, "↗ od centrum   ↙ do centrum", fontsize=8.5, color=INK2)
     footer(fig)
     save(fig, "08_pojemnosc_vs_predkosc.png")
 
@@ -620,7 +700,8 @@ def fig_nearside():
     for yi, r in zip(y, top.itertuples()):
         ax.text(-0.04, yi + 0.17, f"{r.stop_name} {ARW.get(r.dir, '')}", transform=ax.get_yaxis_transform(), ha="right",
                 va="center", fontsize=9.6, fontweight=700)
-        jn = r.junction if len(r.junction) <= 34 else r.junction[:33] + "…"
+        jn = disp(r.junction)
+        jn = jn if len(jn) <= 34 else jn[:33] + "…"
         ax.text(-0.04, yi - 0.22, f"przed: {jn} · {r.lines}", transform=ax.get_yaxis_transform(), ha="right",
                 va="center", fontsize=6.9, color=MUTED)
     ax2 = fig.add_axes([0.76, 0.115, 0.22, 0.60], sharey=ax); ax2.axis("off")

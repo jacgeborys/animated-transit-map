@@ -110,6 +110,14 @@ movement table), 04 corridor ranking (min/km split), 05 speed strips per corrido
 grids (Puławska, Grójecka, Targowa, Al. Solidarności, Marszałkowska, Sobieskiego, Światowida), 07 morning-peak speed map,
 08 capacity vs speed, 09 near-side stops (dwell vs comparison, signal wait per tram). Graded colours use a yellow → orange → pink → red → burgundy ramp (red = worse); fonts Montserrat + Inter.
 Yearly figures = day × 250 working days (assumption, like the load factor).
+- 01 is zoomed to the ten costliest junctions; teal arrows A–D = smoothest busy movements through *road* junctions
+  (`corridors.py` → `best_arrows`: ≥ `BEST_MIN_TRAMS` 250 trams/day, least waiting, one per junction; pedestrian
+  crossings excluded). Best on 24.11: Grójecka × Niemcewicza (617 trams, 0 % stop), Słomińskiego × Zakroczymska, Obozowa.
+- 08 colour/size = time **at the lights** (line stand-stills charged to a junction + near-side platform wait; corridor
+  fields `min_km_signal`, `pax_h_signal`), not all standing outside stops. Crowded big dots are numbered with a key.
+- Display names: `pngs.NAMES` (e.g. "Rondo Dmowskiego (Centrum)", "Rondo Czterdziestolatka (Dworzec Centralny)",
+  "Plac Unii Lubelskiej") — used in headers, lists and card file names.
+- If a PNG is open in a viewer, Windows locks it (Errno 22): render to a temp folder (`pngs.OUT = Path(...)`) and copy.
 
 ## Next
 Buses through the same pipeline; a full week incl. Saturday; before/after around a junction retune; ZTM stop-level

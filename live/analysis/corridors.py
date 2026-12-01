@@ -45,6 +45,7 @@ CORR_MIN_TKM, CORR_MIN_LEN = 600, 1200
 BIN_M = 50
 ANIM_CELL, ANIM_SLOT = 80, 1800
 SLOW_KMH, SLOW_REF_KMH = 25, 35
+BEST_MIN_TRAMS = 250           # "smoothest movement" candidates need this many trams per day
 CENTRE = (637600, 487350)      # PKiN in EPSG:2180
 # junctions whose signal groups the 45 m clustering splits although trams cross them as one complex
 # (name, x, y, radius m in EPSG:2180): every signal cluster with its centroid inside the radius becomes one junction
@@ -189,6 +190,8 @@ def main():
         ok &= s.m.to_numpy() >= lo[k2] - UPSTREAM_M
         parts.append(s[ok].assign(jrow=js.index.to_numpy()[k2[ok]]))
     sa = pd.concat(parts)
+    iv["at_sig"] = False
+    iv.loc[sa.index, "at_sig"] = True                               # line stand-still charged to a signalised junction
     per_run = sa.groupby(["jrow", "trip_id"]).agg(stand_s=("dt", "sum"), pax_s=("pax_s", "sum"))
 
     # passes per (shape, junction) = observed trips covering the window
@@ -228,7 +231,7 @@ def main():
     M = M.join(pk).reset_index()
     M = M[M.trams >= 30]
     M["wait_if_stopped_s"] = M.stand_line_s / M.stop_rate.replace(0, np.nan)
-    M = M.join(J[["name", "x", "y"]], on="j")
+    M = M.join(J[["name", "x", "y", "kind"]], on="j")
     M["movement"] = np.where(M.in_st == M.out_st, M.in_st + " " + M.in_c + "→" + M.out_c,
                              M.in_st + " (" + M.in_c + ") → " + M.out_st + " (" + M.out_c + ")")
     M = M.sort_values("tram_h", ascending=False)
@@ -332,6 +335,11 @@ def main():
     ivc["hour"] = (ivc.t0 // 3600).astype(int)
     ivc["bin"] = (ivc.s // BIN_M).astype(int)
     ivc["pax_s"] = ivc.dt * ivc.places * lf(ivc.t0)
+    # time at the lights per corridor: line stand-stills charged to a junction + near-side platform signal wait
+    pw = P[P.plat_wait_s > 0][["jrow", "shape_id", "plat_wait_s", "places", "t"]].copy()
+    pw["idx"] = np.rint(JS.lo.reindex(pw.jrow).to_numpy() / STEP).astype(int)
+    pw = pw.merge(CS, on=["shape_id", "idx"])
+    pw["pax_s"] = pw.plat_wait_s * pw.places * lf(pw.t)
 
     stops_s = st_sh.copy()
     stops_s["idx"] = np.rint(stops_s.m / STEP).astype(int)
@@ -362,7 +370,10 @@ def main():
             pk = pk.groupby("bin").agg(n=("trip_id", "size"), places=("places", "sum")).sort_values("n").iloc[-1]   # busiest section
             split = qd.groupby("kind").dt.sum()
             km = qd.dm.sum() / 1000
-            stp = stops_s[(stops_s.cid == c.cid) & (stops_s.out == o)].groupby("stop_name").s.median().sort_values()
+            sq = qd[(qd.kind == "line") & qd.at_sig]
+            pq = pw[(pw.cid == c.cid) & (pw.out == o)]
+            sig_s, sig_pax = sq.dt.sum() + pq.plat_wait_s.sum(), sq.pax_s.sum() + pq.pax_s.sum()
+            stp =stops_s[(stops_s.cid == c.cid) & (stops_s.out == o)].groupby("stop_name").s.median().sort_values()
             # covered length: bins actually observed
             dirs["out" if o else "in"] = {
                 "runs": int(runs), "lines": sorted(qd.route_id.unique().tolist(), key=lambda x: (len(x), x)),
@@ -374,6 +385,8 @@ def main():
                 "peak_tph": round(pk.n / 2, 1), "peak_places_h": int(pk.places / 2),
                 "pax_h_line": round(qd[qd.kind == "line"].pax_s.sum() / 3600, 0),
                 "tram_h_line": round(split.get("line", 0) / 3600, 1),
+                "min_km_signal": round(sig_s / 60 / km, 3), "pax_h_signal": round(sig_pax / 3600, 0),
+                "tram_h_signal": round(sig_s / 3600, 1),
                 "stops": [[n, round(v, 0)] for n, v in stp.items()],
             }
         if not dirs:
@@ -468,23 +481,28 @@ def main():
     print(f"{len(anim)} animation cells")
 
     # overview arrows: top movements
-    arrows = []
-    for r in M.head(60).itertuples():
+    def arrow(r):
         cand = JS[(JS.j == r.j) & (JS.in_st == r.in_st) & (JS.in_c == r.in_c) & (JS.out_st == r.out_st) & (JS.out_c == r.out_c)].iloc[0]
         g = by_shape[cand.shape_id]
         a0 = g.iloc[max(0, int((cand.lo - 260) / STEP))]
         a1 = g.iloc[max(0, int((cand.lo - 10) / STEP))]
-        arrows.append({"j": int(r.j), "x0": round(a0.x), "y0": round(a0.y), "x1": round(a1.x), "y1": round(a1.y),
-                       "name": r.name, "label": r.movement, "lines": r.lines, "trams": int(r.trams),
-                       "stop_rate": round(r.stop_rate, 3), "stand_s": round(r.stand_s, 1), "tram_h": round(r.tram_h, 2),
-                       "pax_h": round(r.pax_h, 1)})
+        return {"j": int(r.j), "x0": round(a0.x), "y0": round(a0.y), "x1": round(a1.x), "y1": round(a1.y),
+                "name": r.name, "label": r.movement, "lines": r.lines, "trams": int(r.trams),
+                "stop_rate": round(r.stop_rate, 3), "stand_s": round(r.stand_s, 1), "tram_h": round(r.tram_h, 2),
+                "pax_h": round(r.pax_h, 1)}
+
+    arrows = [arrow(r) for r in M.head(60).itertuples()]
+    # smoothest busy movements through real road junctions (one per junction)
+    best = M[(M.kind == "junction") & (M.trams >= BEST_MIN_TRAMS)].sort_values(["stand_s", "trams"], ascending=[True, False])
+    best_arrows = [arrow(r) for r in best.drop_duplicates("j").head(25).itertuples()]
+    print("smoothest junction movements:\n", best.drop_duplicates("j").head(12)[["name", "movement", "trams", "stop_rate", "stand_s"]].to_string())
 
     net = []
     for sid in obs.shape_id.value_counts().index:
         net.append([[round(x), round(y)] for x, y in shapely.get_coordinates(shapely.simplify(geoms[sid], 20))])
 
     data = {"date": C.DATE, "cell": ANIM_CELL, "slot_s": ANIM_SLOT, "slots": slots, "bounds": bounds,
-            "anim": anim, "arrows": arrows, "diagrams": diagrams, "corridors": out_c, "net": net,
+            "anim": anim, "arrows": arrows, "best_arrows": best_arrows, "diagrams": diagrams, "corridors": out_c, "net": net,
             "slow": SL.head(25).round(2).to_dict("records") if len(SL) else [],
             "movements": M.head(40).assign(lines=M.lines).drop(columns=["x", "y"]).round(3).to_dict("records"),
             "totals": {"line_h": round(tot_line, 0), "junction_h": round(M.tram_h.sum(), 0),
