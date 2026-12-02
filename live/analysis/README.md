@@ -119,6 +119,31 @@ Yearly figures = day × 250 working days (assumption, like the load factor).
   "Plac Unii Lubelskiej") — used in headers, lists and card file names.
 - If a PNG is open in a viewer, Windows locks it (Errno 22): render to a temp folder (`pngs.OUT = Path(...)`) and copy.
 
+## Part 4 — slow running + Garmin-style speed profiles (`slow_running.py`)
+`py -3.11 slow_running.py` (~25 s, after `corridors.py`) → `_output/slow_running_<date>.csv`, `_cache/slowrun_bins_<date>.parquet`,
+`_output/png/10_wolna_jazda.png` (map + top-15 ranking), `_output/png/11_profil_*.png` (speed vs distance profiles).
+
+- **Ideal run** per shape (10 m bins): stops only at platforms (perfect signal priority), ≤ `IDEAL_VMAX_KMH` 50, accel/brake
+  `IDEAL_ACC/DEC` 1.0 m/s², curves ≤ √(`IDEAL_LAT` 0.6 × radius) from the shape's heading change over 40 m. All ASSUMPTIONS
+  in `ta_config.py`. (0.8 m/s² made the stop zones come out faster than ideal → real trams brake/accelerate ≥ 1 m/s².)
+- **Real run**: every GPS interval's time spread over the bins it covers, pooled over all trips of the shape → per bin and tram:
+  moving time (pooled pace — robust to GPS jitter; single-run 25 m speeds spike to 70+ km/h), platform dwell, standing elsewhere.
+- Gap to ideal = dwell + standing elsewhere + moving excess; moving excess = **slow running** outside ±`STOP_ZONE_M` 100 m of a
+  platform, "braking / pulling away" inside (10 s GPS smears part of the dwell into moving there, so it is not ranked).
+- **Ranking**: slow-running bins pooled on 20 m directional cells; slow cell = moving speed < 80 % of ideal and ≥ 0.3 s/tram;
+  neighbours → stretches ≥ 60 m. Cause hint: signal node ≤ 80 m ahead = "przed światłami" (crawl to a red / queue — partly also
+  stand-still smeared by 10 s GPS), curve-limited ideal = "łuk", else "prosty odcinek" (restriction, switches, track, traffic).
+- **Profiles** (`SECTIONS` + the 4 worst stretches): x = distance (stops/dips stay at the same place for every run, so many runs
+  overlay; on a time axis each run would be stretched differently). Top: grey single runs, black = average run incl. stops,
+  pink = average moving speed, dashed teal = ideal. Bottom: cumulative loss vs ideal split dwell / stop zones / lights / slow
+  running — a steep rise = where time goes; the end values add up to real − ideal.
+
+Findings 24.11.2026: slow running outside stop zones ≈ 425 tram-h/day, as much as standing at lights/queues (415 h).
+Worst: Puławska S at Rakowiecka (18 km/h, 38 s/tram), **Dywizjonu 303 W Koło → Marynin** (800 m at 22 km/h on a straight,
+71 s/tram — looks like a restriction), Pułkowa / Al. Wittek (lines 2 6 17), Targowa at Dw. Wileński, **Most Gdański both ways at
+20 km/h** (restriction), **Al. Jerozolimskie W: overpass west of the Most Poniatowskiego stop** (500 m at 28 km/h, −29 s/tram on
+line 7; the bridge itself is fast, ~45 km/h). Line 7 Rondo Waszyngtona → Dw. Centralny: 9:29 real vs 5:46 ideal.
+
 ## Next
 Buses through the same pipeline; a full week incl. Saturday; before/after around a junction retune; ZTM stop-level
 boardings instead of the load-factor assumption.

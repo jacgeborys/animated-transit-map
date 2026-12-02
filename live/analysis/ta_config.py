@@ -67,3 +67,11 @@ TARGET_STOP_RATE = 0.10     # scenario: every signal brought to the level of the
 NEARSIDE_IN_JUNCTIONS = True  # corridors.py adds near_side.py's platform signal wait to the junctions (estimate)
 ACCEL_PENALTY_S  = 8        # extra seconds a stop-and-go costs beyond standing still (braking + accelerating)
 VALUE_OF_TIME_PLN_H = 25    # passenger value of time, PLN per hour (order of magnitude, for illustration)
+
+# ---------------------------------------------------------------- IDEAL RUN (slow_running.py) — ASSUMPTIONS
+# The reference a real run is compared with: a tram that stops only at platforms, never at signals (perfect priority).
+IDEAL_VMAX_KMH = 50       # line speed on a straight, clear track (Warsaw street running; some separate tracks allow 60)
+IDEAL_ACC      = 1.0      # m/s², acceleration with standing passengers (modern trams 1.0–1.3)
+IDEAL_DEC      = 1.0      # m/s², service braking
+IDEAL_LAT      = 0.6      # m/s², lateral acceleration in curves -> v = sqrt(0.6 * radius) (R 25 m -> 14 km/h)
+STOP_ZONE_M    = 100      # +- this around a platform = braking / pulling away (10 s GPS smears dwell into "moving")
