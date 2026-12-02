@@ -245,8 +245,8 @@ def fig_map(S, R, D, water):
     norm = Normalize(0, 30)
     for r in S.head(60).iloc[::-1].itertuples():
         pth = np.array(r.path)
-        w = 2.5 + 5 * np.sqrt(r.tram_h)
-        ax.plot(pth[:, 0], pth[:, 1], color=P.RAMP(norm(r.s_per_tram)), lw=w, solid_capstyle="round", zorder=4)
+        w = 1.2 + 2.2 * np.sqrt(r.tram_h)
+        ax.plot(pth[:, 0], pth[:, 1], color=P.RAMP(norm(r.s_per_tram)), lw=w, solid_capstyle="butt", zorder=4)
     used = []
     for i, r in top.iterrows():
         dx = 380 if any(np.hypot(r.x - ux, r.y - uy) < 650 for ux, uy in used) else -380
