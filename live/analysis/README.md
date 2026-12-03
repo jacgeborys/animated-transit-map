@@ -94,6 +94,9 @@ Run **after `network.py`, before `corridors.py`** (`py -3.11 near_side.py`, ~1 m
 - **Signal lock**: peak departures and arrivals mod a 60–150 s cycle (Rayleigh n·R²); lock = departure bunching minus
   arrival bunching at the departures' best cycle (raw departure bunching is inflated by upstream lights and regular
   headways). Threshold = 95th pct at comparison stops (2.8). Supporting evidence only — actuated signals don't lock.
+- **Validation map**: `py -3.11 nearside_map.py` → `_output/nearside_map_<date>.html` (Leaflet, CARTO/OSM tiles): every stop post
+  coloured near-side / comparison / other / terminus via the same `near_side.classify()`, line to the junction's first signal,
+  popups with dwell stats. 24.11: 221 near, 141 comparison, 190 other, 78 terminus posts.
 - Junction cards: "Czeka" includes the platform wait (marked *); "Staje" stays the line-only stop rate.
 
 Findings 24.11.2026: 218 near-side stops; **300–322 tram-h/day** (≈ 22.7k passenger-h) of platform dwell is signal wait;

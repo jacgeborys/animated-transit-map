@@ -72,6 +72,38 @@ def lock_stat(g):
     return best
 
 
+def classify(stops_by_shape, geoms, shape_stops, JS):
+    """Class of every (shape, stop point m): 'near' (road junction's first signal node -5…NEAR_M m after the stop),
+    'base' (no signal node of any kind within CLEAR_M m after it), 'other' (a signal within CLEAR_M m that is not a
+    near-side road junction, e.g. pedestrian lights or a junction 60–100 m away), 'terminus' (first / last TERMINUS_M m)."""
+    sig = load_signals()
+    tree = shapely.STRtree(sig)
+    rows = []
+    for sid, ms in stops_by_shape.items():
+        L = geoms[sid]
+        near = tree.query(L, predicate="dwithin", distance=SIG_SNAP_M)
+        sm = np.sort(shapely.line_locate_point(L, sig[near])) if len(near) else np.array([])
+        stops = shape_stops.get(sid)
+        if stops is None:
+            continue
+        js = JS[(JS.shape_id == sid) & (JS.kind == "junction")]
+        for m in ms:
+            nxt = sm[sm > m - 5]
+            d_any = nxt[0] - m if len(nxt) else np.inf
+            if m < stops[0] + C.TERMINUS_M or m > stops[-1] - C.TERMINUS_M:
+                rows.append((sid, m, "terminus", -1, d_any))
+                continue
+            jj = js[(js.lo >= m - 5) & (js.lo <= m + NEAR_M)]
+            if len(jj):
+                r = jj.sort_values("lo").iloc[0]
+                rows.append((sid, m, "near", int(r.j), r.lo - m))
+            elif d_any > CLEAR_M:
+                rows.append((sid, m, "base", -1, d_any))
+            else:
+                rows.append((sid, m, "other", -1, d_any))
+    return pd.DataFrame(rows, columns=["shape_id", "m", "cls", "j", "d_sig"])
+
+
 def main():
     trips, st, shp = T.load_gtfs()
     geoms = T.shape_lines(shp)
@@ -89,30 +121,8 @@ def main():
     pa["places"] = pa.places.fillna(200)
 
     # ------------------------------------------------ classify every (shape, stop)
-    sig = load_signals()
-    tree = shapely.STRtree(sig)
-    rows = []
-    for sid, g in pa.groupby("shape_id"):
-        L = geoms[sid]
-        near = tree.query(L, predicate="dwithin", distance=SIG_SNAP_M)
-        sm = np.sort(shapely.line_locate_point(L, sig[near])) if len(near) else np.array([])
-        stops = shape_stops.get(sid)
-        if stops is None:
-            continue
-        js = JS[(JS.shape_id == sid) & (JS.kind == "junction")]
-        for m in np.unique(g.m):
-            if m < stops[0] + C.TERMINUS_M or m > stops[-1] - C.TERMINUS_M:
-                continue
-            nxt = sm[sm > m - 5]
-            d_any = nxt[0] - m if len(nxt) else np.inf
-            jj = js[(js.lo >= m - 5) & (js.lo <= m + NEAR_M)]
-            if len(jj):
-                r = jj.sort_values("lo").iloc[0]
-                rows.append((sid, m, "near", int(r.j), r.lo - m))
-            elif d_any > CLEAR_M:
-                rows.append((sid, m, "base", -1, d_any))
-    cls = pd.DataFrame(rows, columns=["shape_id", "m", "cls", "j", "d_sig"])
-    pa = pa.merge(cls, on=["shape_id", "m"])
+    cls = classify({sid: np.unique(g.m) for sid, g in pa.groupby("shape_id")}, geoms, shape_stops, JS)
+    pa = pa.merge(cls[cls.cls.isin(["near", "base"])], on=["shape_id", "m"])
     pa = pa[pa.platform_stand_s.notna() & (pa.platform_stand_s > 0) & (pa.platform_stand_s < C.ANOMALY_MIN * 60)]
     pa["peak"] = T.peak(pa.dep_act)
     busy = pa.groupby("stop_id").size()
