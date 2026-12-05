@@ -479,9 +479,10 @@ def fig_profile(R, iv, obs, st, title, line, a, b, fname):
            Line2D([], [], ls="none", marker="$\\downarrow$", ms=7, color=C_SIG)]
     l_ += [f"limit {SW_KMH} km/h ({SW_BEFORE_M} m przed – {SW_AFTER_M} m za)", "rozjazd", "krzyżak", "czeka: na czerwonym (tor + przystanek)"]
     ax.legend(h_, l_, loc="upper left", fontsize=8, frameon=False, ncol=4, bbox_to_anchor=(0, -0.01))
-    # time lost vs ideal, stop to stop: a section = from just after one stop to just after the next (incl. its dwell)
+    # time lost vs ideal, stop to stop: a section = from just before one stop (incl. its dwell and the red light right
+    # after it) to just before the next; the last, narrow bar = the final stop of the section
     ax2 = fig.add_axes([0.07, 0.165, 0.88, 0.20])
-    edges = np.r_[lo - 60, stop_m[1:-1] + 60, hi + 61]
+    edges = np.r_[lo - 60, stop_m[1:] - 60, hi + 61]
     sec = np.clip(np.searchsorted(edges, c, side="right") - 1, 0, len(edges) - 2)
     cols = {"dwell": dwell_ok, "stopz": g.stopz_s.to_numpy(float), "sig": g.t_line_run.to_numpy(float) + wait_pl,
             "slow": g.slow_s.to_numpy(float)}
@@ -508,7 +509,7 @@ def fig_profile(R, iv, obs, st, title, line, a, b, fname):
     ax2.legend(loc="upper left", fontsize=8, frameon=False, ncol=2, bbox_to_anchor=(0, 1.08))
     fig.text(0.07, 0.012, "Szare linie: pojedyncze przejazdy (co czwarty). Czarna linia liczy też postoje (prędkość = odcinek / cały czas na nim), "
              "a „czeka” podaje czas na czerwonym.\nDolny wykres: o ile dłużej niż wzorzec jedzie średni tramwaj od przystanku do "
-             "przystanku (pasek = odcinek + postój na jego końcu; „+N s” = strata bez zwykłego postoju).\nWszystkie czasy to średnie na tramwaj (także te, które "
+             "przystanku (pasek = postój na przystanku i światła tuż za nim + jazda do następnego; „+N s” = strata bez zwykłego postoju).\nWszystkie czasy to średnie na tramwaj (także te, które "
              "trafiły na zielone). Pętle i postój na nich pominięte; wzorzec staje tylko na przystankach.\n" + P.FOOT.split("\n")[0], fontsize=7.4, color=P.MUTED, va="bottom",
              linespacing=1.4)
     P.save(fig, fname)

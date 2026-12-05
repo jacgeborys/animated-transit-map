@@ -33,7 +33,7 @@ GTFS `fleet_type` is the *planned* type; actual type comes from the vehicle numb
 
 ## Assumptions (only affect step 4 + report)
 `LOAD_FACTOR` (50 % peak / 25 % off-peak — not measured), `TARGET_STOP_RATE` 10 % (level of the good Wilanów signals),
-`ACCEL_PENALTY_S` 8 s per avoided stop, `VALUE_OF_TIME_PLN_H` 25. Passenger-hours scale linearly with the load factor.
+`ACCEL_PENALTY_S` 8 s per avoided stop. (Money values - `VALUE_OF_TIME_PLN_H` - are no longer shown anywhere: too speculative.) Passenger-hours scale linearly with the load factor.
 
 ## Findings, Tue 24.11.2026 (04:27–23:12)
 - 5,050 tram-hours in service: 66 % moving, 24 % at platforms, **9 % (467 h) standing elsewhere**; share 8 % off-peak → 10 % peak.
@@ -108,7 +108,7 @@ Rondo Radosława 20 s vs 40 s.
 
 ## Part 3 — Polish PNG set for sharing (`pngs.py`)
 `py -3.11 pngs.py` (~15 s, after `corridors.py`) → `_output/png/`: 01 map of the worst junction movements, 02 junction ranking
-(passenger-h/day, s per passenger, per year, PLN at 25 zł/h), 03 one card per top-16 junction (zoomed diagram over OSM streets +
+(passenger-h/day, s per passenger, per year; no money values), 03 one card per top-16 junction (zoomed diagram over OSM streets +
 movement table), 04 corridor ranking (min/km split), 05 speed strips per corridor from the city-centre end, 06 hour × distance
 grids (Puławska, Grójecka, Targowa, Al. Solidarności, Marszałkowska, Sobieskiego, Światowida), 07 morning-peak speed map,
 08 capacity vs speed, 09 near-side stops (dwell vs comparison, signal wait per tram; grey = ESTIMATED normal dwell: solid =
@@ -163,7 +163,9 @@ ailways.gpkg` with no tagged node within 15 m (OSM tagging covers only ~77 %; ev
   Previously:
   "czeka N s" labels = track standing + platform red, merged within 150 m. Bottom panel = **stop-to-stop bars** (section =
   just after one stop → just after the next, incl. its dwell): normal dwell (grey) + braking/pulling away + waiting for green +
-  slow running, "+N s" = avoidable loss. (Replaced the cumulative area chart, which hid where the time went.)
+  slow running, "+N s" = avoidable loss. Sections are anchored AT stops: a bar = dwell + red light right after the stop +
+  run to the next stop (so e.g. the 46 s wait at Sobieskiego counts for Sobieskiego → Oś Królewska, not the section before).
+  (Replaced the cumulative area chart, which hid where the time went.)
   All figures are means per tram (trams that got a green count as 0). Termini excluded in the profiles: first/last
   `TERMINUS_M`, extended to 250 m past the last platform with the start terminus name (2-platform loops such as Banacha)
   and from 150 m before the first platform with the end terminus name. Labels use a halo, no boxes.

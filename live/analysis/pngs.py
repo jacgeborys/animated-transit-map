@@ -55,7 +55,6 @@ NAMES = {
 
 def disp(name):
     return NAMES.get(name, name)
-VOT = C.VALUE_OF_TIME_PLN_H
 
 
 def pl_num(v, d=0):
@@ -241,7 +240,7 @@ def fig_ranking(J):
     k = J.iloc[0]
     header(fig, "15 skrzyżowań, które\nzabierają pasażerom najwięcej czasu",
            f"{k['name']}: ok. {pl_num(k.pax_h)} godzin pasażerów dziennie,\n"
-           f"≈ {pl_num(k.pax_h * DAYS / 1000)} tys. godzin rocznie (≈ {pl_num(k.pax_h * DAYS * VOT / 1e6, 1)} mln zł przy {VOT} zł/h).")
+           f"≈ {pl_num(k.pax_h * DAYS / 1000)} tys. godzin rocznie.")
     ax = fig.add_axes([0.42, 0.07, 0.36, 0.66])
     norm = Normalize(0, 60)
     y = np.arange(len(top))
@@ -346,7 +345,7 @@ def fig_junction(dg, rank, M, roads, water):
     stats = [(f"{pl_num(dg['pax_h'])} h", "pasażerów traci\ntu dziennie"),
              (f"{s_pp:.0f} s", "średnio na pasażera\n(każdy przejazd)"),
              (f"{w['stand_s']:.0f} s", "najgorszy kierunek:\n" + wrap_move(move_pl(w["label"]))),
-             (f"{pl_num(dg['pax_h'] * DAYS * VOT / 1e6, 1)} mln zł", f"rocznie, czas pasażerów\nprzy {VOT} zł/h")]
+             (f"{pl_num(tot_trams)}", "tramwajów dziennie\nprzez skrzyżowanie")]
     for i, (big, small) in enumerate(stats):
         x = 0.06 + i * 0.23
         fig.text(x, 0.875, big, fontsize=19, fontweight=800, family=HEAD, color=RAMP(0.82) if i < 3 else INK, va="top")

@@ -293,7 +293,7 @@ table("t-asym",[
 
 /* ---------- priority */
 (()=>{const T=D.prio_tot,A=D.assume;
- $("prio-text").innerHTML=`Scenario: every signalised approach is brought to a ${Math.round(A.target*100)} % stop rate, the level the good Wilanów signals already reach. Each avoided stop also saves ${A.accel} s of braking and accelerating. Approaches with a platform inside are left out, which makes the estimate conservative. Today trams stand <b>${fmt(T.sig_h)} h a day</b> at these signals. The scenario saves <b>${fmt(T.save_h)} tram-hours</b> and about <b>${fmt(T.pax)} passenger-hours a day</b> (≈ ${fmt(T.pln)} PLN/day at ${A.vot} PLN/h). That adds up to ${T.freed} trams' worth of peak cycle time. Since trams can only be cut per line, about ${T.whole}–4 whole brigades come out, on the lines that run every 4–6 minutes. Many lines also run 3–7 minutes per round trip behind the timetable in the peak, and the first minutes saved there would buy punctuality, not trams.`;
+ $("prio-text").innerHTML=`Scenario: every signalised approach is brought to a ${Math.round(A.target*100)} % stop rate, the level the good Wilanów signals already reach. Each avoided stop also saves ${A.accel} s of braking and accelerating. Approaches with a platform inside are left out, which makes the estimate conservative. Today trams stand <b>${fmt(T.sig_h)} h a day</b> at these signals. The scenario saves <b>${fmt(T.save_h)} tram-hours</b> and about <b>${fmt(T.pax)} passenger-hours a day</b>. That adds up to ${T.freed} trams' worth of peak cycle time. Since trams can only be cut per line, about ${T.whole}–4 whole brigades come out, on the lines that run every 4–6 minutes. Many lines also run 3–7 minutes per round trip behind the timetable in the peak, and the first minutes saved there would buy punctuality, not trams.`;
  const rows=[...D.prio].sort((a,b)=>b.freed-a.freed),svg=$("freed"),rh=22,H=rows.length*rh+30;svg.setAttribute("viewBox",`0 0 520 ${H}`);
  const L=52,R=500,max=Math.max(1.2,...rows.map(r=>r.freed)),X=v=>L+v/max*(R-L);
  [0,.5,1].forEach(v=>{el("line",{x1:X(v),x2:X(v),y1:4,y2:H-22,class:v?"gridl":"axis"},svg);const t=el("text",{x:X(v),y:H-6,"text-anchor":"middle","font-size":11},svg);t.textContent=v});
@@ -341,7 +341,6 @@ $("method").innerHTML=[
 $("assume").innerHTML=[
  `Load factor ${Math.round(D.assume.lf_peak*100)} % of nominal places in the peaks (07–09, 15–18) and ${Math.round(D.assume.lf_off*100)} % otherwise. This is not measured. Passenger-hours scale linearly with it.`,
  `Target stop rate ${Math.round(D.assume.target*100)} %, plus ${D.assume.accel} s saved per avoided stop.`,
- `Value of time ${D.assume.vot} PLN per passenger-hour, an order of magnitude for illustration.`,
- `Capacities from tramwar.pl, which mixes norms between types (±15 %). The GPS of a two-car 105N set reports one car, and the set is counted as 2 × 97 places.`,
+  `Capacities from tramwar.pl, which mixes norms between types (±15 %). The GPS of a two-car 105N set reports one car, and the set is counted as 2 × 97 places.`,
 ].map(s=>`<li>${s}</li>`).join("");
 </script>
