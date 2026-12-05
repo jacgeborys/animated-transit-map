@@ -26,6 +26,7 @@ import matplotlib.pyplot as plt
 from matplotlib import animation
 from matplotlib.collections import LineCollection
 from matplotlib.patches import Rectangle
+from matplotlib.colors import Normalize, LinearSegmentedColormap
 
 import ta_config as C
 assert C.MODE == "bus", "run with TA_MODE=bus"
@@ -33,19 +34,21 @@ import pngs as P
 from pngs import BG, INK, INK2, MUTED, RULE, NET, WATER, HEAD
 
 CELL = 80
-WINDOW_MIN = 15
-STEP_MIN = 2
+WINDOW_MIN = 30
+STEP_MIN = 1
 T0, T1 = 5 * 60, 23 * 60
-MIN_BUSES = 3
+MIN_BUSES = 4
 MIN_TRIPS_DAY = 40
 REF_MIN_DT = 60                # s of observed time an hour-cell needs to count for free flow (80 m cells are short)
-OFFSET_M = 6                    # right-hand offset of each direction's line
-FPS = 15
+OFFSET_M = 14                   # right-hand offset of each direction's line (thick lines: keep directions apart)
+FPS = 30
 FFMPEG = r"C:\ffmpeg\bin\ffmpeg.exe"
-# speed as a share of free flow -> class (fixed edges, same ramp as the PNG set)
-EDGES = [0.3, 0.5, 0.7, 0.9]
-CLASS_COL = ["#6e0a2e", "#b5174b", "#e63e6d", "#ffa06b", "#f3d873"]     # stuck ... free
-CLASS_LAB = ["< 30% — stoi", "30–50%", "50–70%", "70–90%", "≥ 90% — bez korka"]
+# speed as a share of free flow -> CONTINUOUS colour (same ramp as the PNG set). Discrete classes flickered:
+# a stretch wobbling 69 % <-> 71 % jumped a whole class.
+RATIO_NORM = Normalize(0.2, 1.0)
+RAMP_STUCK = LinearSegmentedColormap.from_list("stuck", ["#6e0a2e", "#b5174b", "#e63e6d", "#ffa06b", "#f3d873"])
+# line width (points) = 0.5 + LW_K * sqrt(buses in the window), capped at LW_CAP buses
+LW_K, LW_CAP = 0.85, 100
 NODATA = "#d9dad6"
 VIEWS = {"centre": (637600, 487600, 4200), "city": None}
 
@@ -144,8 +147,7 @@ def frame_state(DM, DT, NB, RP, i):
     rp = (window(RP * DM, i)) / np.maximum(dm, 1e-9)                       # free-flow pace of the pooled stretch
     ok = (nb >= MIN_BUSES) & (dt >= 20) & (dm > 0)
     ratio = np.where(ok, (dm / np.maximum(dt, 1e-9)) * rp, np.nan)       # speed / free-flow speed
-    cls = np.where(ok, np.searchsorted(EDGES, np.nan_to_num(ratio)), -1)
-    return cls, nb
+    return ratio, nb
 
 
 def main():
@@ -179,15 +181,26 @@ def main():
     fig.text(0.06, 0.965, "Autobusy w korkach:\njeden dzień w Warszawie", fontsize=24, fontweight=800, family=HEAD,
              va="top", color=INK, linespacing=1.1)
     fig.text(0.06, 0.857, "Kolor = prędkość autobusu w porównaniu z jazdą bez korków w tym samym miejscu\n"
-             "(bez postojów na przystankach). Grubość = liczba autobusów w ostatnich 15 minutach.",
+             "(bez postojów na przystankach). Grubość = liczba autobusów w ostatnich 30 minutach.",
              fontsize=10.5, color=INK2, va="top", linespacing=1.45)
-    for j, (col, lab) in enumerate(zip(CLASS_COL[::-1], CLASS_LAB[::-1])):
-        x = 0.06 + j * 0.178
-        fig.patches.append(Rectangle((x, 0.796), 0.03, 0.009, color=col, transform=fig.transFigure, figure=fig))
-        fig.text(x + 0.036, 0.8005, lab, fontsize=8.3, color=INK2, va="center")
+    cb = fig.add_axes([0.06, 0.776, 0.40, 0.009])
+    cb.imshow(np.linspace(0, 1, 256)[None, :], aspect="auto", cmap=RAMP_STUCK, extent=[0.2, 1.0, 0, 1])
+    cb.set_yticks([]); cb.set_xticks([0.2, 0.4, 0.6, 0.8, 1.0])
+    cb.set_xticklabels(["20%", "40%", "60%", "80%", "100%"], fontsize=8, color=INK2)
+    cb.tick_params(length=0, pad=2)
+    for sp in cb.spines.values():
+        sp.set_visible(False)
+    cb.set_title("prędkość wobec jazdy bez korków (ciemne = stoi)", fontsize=8.6, color=INK2, loc="left", pad=3)
+    fig.text(0.56, 0.797, "autobusów w ostatnich 30 min", fontsize=8.6, color=INK2, va="center")
+    for j, n in enumerate((5, 20, 60)):                                   # width key
+        x = 0.56 + j * 0.13
+        w = (0.5 + LW_K * np.sqrt(min(n, LW_CAP))) * lw_scale
+        fig.add_artist(plt.Line2D([x, x + 0.04], [0.78, 0.78], lw=w, color="#9a9c98", solid_capstyle="butt",
+                                  transform=fig.transFigure))
+        fig.text(x + 0.047, 0.78, f"{n}", fontsize=8.3, color=INK2, va="center")
     clock = fig.text(0.94, 0.965, "", fontsize=30, fontweight=800, family=HEAD, ha="right", va="top", color=INK)
 
-    ax = fig.add_axes([0.02, 0.175, 0.96, 0.605]); ax.set_aspect("equal"); ax.axis("off")
+    ax = fig.add_axes([0.02, 0.175, 0.96, 0.575]); ax.set_aspect("equal"); ax.axis("off")
     if len(water):
         water.plot(ax=ax, color=WATER, linewidth=0, zorder=1)
     P.draw_net(ax, D, lw=0.45, color="#d3d4d0")
@@ -215,14 +228,16 @@ def main():
     fig.text(0.06, 0.012, "Dane: GPS autobusów ZTM, rozkład GTFS (mkuran.pl), OpenStreetMap · wtorek 24.11.2026",
              fontsize=7.4, color=MUTED, va="bottom")
 
-    cols_arr = np.array(CLASS_COL)
+    nodata = np.array(matplotlib.colors.to_rgba(NODATA))
 
     def draw(i):
-        cls, nb = frame_state(DM, DT, NB, RP, i)
-        cls, nb = cls[idx], nb[idx]
-        col = np.where(cls >= 0, cols_arr[np.clip(cls, 0, 4)], NODATA)
-        lw = np.where(cls >= 0, (0.9 + 0.75 * np.sqrt(np.clip(nb, 0, 40))) * lw_scale, 0.5 * lw_scale)
-        order = np.argsort(np.where(cls >= 0, 5 - cls, -1))                 # stuck drawn last (on top)
+        ratio, nb = frame_state(DM, DT, NB, RP, i)
+        ratio, nb = ratio[idx], nb[idx]
+        has = ~np.isnan(ratio)
+        col = np.where(has[:, None], RAMP_STUCK(RATIO_NORM(np.clip(np.nan_to_num(ratio, nan=1), 0.2, 1.0))), nodata)
+        lw = np.where(has, (0.5 + LW_K * np.sqrt(np.clip(nb, 0, LW_CAP))) * lw_scale, 0.5 * lw_scale)
+        # grey first, then thick before thin (busy trunks under the side streets), stuck last on top
+        order = np.lexsort((-np.nan_to_num(ratio, nan=2), has))
         lc.set_segments([segs[j] for j in order]); lc.set_color(col[order]); lc.set_linewidth(lw[order])
         t = mins[i]
         clock.set_text(f"{t // 60}:{t % 60:02d}")

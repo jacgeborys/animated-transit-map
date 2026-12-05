@@ -195,7 +195,7 @@ Bash: `TA_MODE=bus py -3.11 <script>`; PowerShell: `$env:TA_MODE='bus'; py -3.11
 | B2 | `network.py` | `_cache/bus/net_samples_<date>.parquet` | ~5 min |
 | B3 | `bus_corridors.py` | `_output/bus/corridors_<date>.json/.csv`, `bus_lane_candidates_<date>.csv` | ~2 min |
 | B4 | `bus_pngs.py` | `_output/png/bus/`: 04, 05, 06 (14 most congested), 12 maps, 13 candidates | ~1 min |
-| B5 | `bus_anim.py --view centre\|city` | `_output/bus/anim/autobusy_korki_<view>.mp4` (36 s, 4:5; `--stills 8:00,17:00` for test PNGs) | ~4–5 min |
+| B5 | `bus_anim.py --view centre\|city` | `_output/bus/anim/autobusy_korki_<view>.mp4` (36 s, 4:5; `--stills 8:00,17:00` for test PNGs) | ~8–10 min |
 
 - **Bus size** (places) from the PLANNED GTFS `fleet_type` (`G-np18m` 150, `H-el18m` 135, `M-np12m` 95, `L-el12m` 85,
   `K-np8-10m` 55; `ta_config.BUS_PLACES`, assumption). Planned type = actual on every trip on 24.11 (crosstab diagonal).
@@ -217,9 +217,10 @@ Bash: `TA_MODE=bus py -3.11 <script>`; PowerShell: `$env:TA_MODE='bus'; py -3.11
   shape; 31 M pieces) -> per 80 m directional cell and minute: distance, time, bus passages. Interval midpoints alone
   left most cells empty. Free flow per cell = 2nd–4th fastest hours with >= 60 s observed (`REF_MIN_DT`, relaxed vs the
   charts' 300 s), cells with >= 40 buses/day -> 14.5k cells. Each cell is pooled with its neighbours along the routes
-  (~240 m, sparse adjacency) — single 80 m cells flickered at every red light. Frame = rolling 15 min, every 2 min,
-  5:00–23:00; colour = speed / free-flow speed in 5 classes (<30 / 50 / 70 / 90 / >=90 %), width = buses in the window,
-  grey = < 3 buses. Bottom strip = city-wide buses "standing in traffic" = SIGNED sum of excess s per minute / 60
+  (~240 m, sparse adjacency) — single 80 m cells flickered at every red light. Frame = rolling 30 min, every 1 min,
+  5:00–23:00 at 30 fps (1,081 frames, 36 s); colour = speed / free-flow speed on a CONTINUOUS ramp 20–100 % (5 discrete
+  classes flickered when a stretch wobbled around a class edge; 15 min window was also too jumpy), width (pt) =
+  0.5 + 0.85 * sqrt(buses in the window, capped at 100), grey = < 4 buses; directions offset 14 m. Bottom strip = city-wide buses "standing in traffic" = SIGNED sum of excess s per minute / 60
   (clipping per cell-minute summed noise: ~2x too high). 24.11: ~270 at 8:00, ~280 at 16:30, ~60 at noon.
   Drawn along the busiest shape through each cell, offset 6 m to the right so both directions show.
   MP4s are git-ignored (~25 MB each); `FFMPEG` path as in `live/animate_live.py`.
