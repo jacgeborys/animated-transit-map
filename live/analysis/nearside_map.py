@@ -9,7 +9,7 @@ A post served by several routes can get different classes (e.g. one line turns b
 the "worst" class (near > other > comparison > terminus) and the popup lists every route.
 Thin red line = stop -> the junction's first signal node. Signal dots: dark = road junction, light = pedestrian crossing.
 
-Output: _output/nearside_map_<date>.html  (standalone Leaflet page, OSM tiles; open in a browser)
+Output: _output/nearside_map_<date>.html  (standalone Leaflet page, OSM tiles (Esri fallback); open in a browser)
 Usage:  py -3.11 live/analysis/nearside_map.py      (after network.py; near_side.py for the stats in the popups)
 """
 
@@ -131,8 +131,7 @@ html,body{margin:0;height:100%;font:13px/1.4 system-ui,'Segoe UI',sans-serif;bac
 const S=__STOPS__, G=__SIGS__, N=__COUNTS__;
 const COL={near:'#e63e6d',base:'#3aa08c',other:'#9a9da3',terminus:'#ffffff'};
 const map=L.map('map',{preferCanvas:true}).setView([52.2297,21.0122],13);
-L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',{maxZoom:20,
- attribution:'&copy; OpenStreetMap, &copy; CARTO'}).addTo(map);
+let bg=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap'}).addTo(map);let nErr=0;bg.on('tileerror',()=>{if(++nErr===4){map.removeLayer(bg);L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}',{maxZoom:16,attribution:'&copy; Esri'}).addTo(map);}});
 const groups={};
 for(const c of Object.keys(COL)){groups[c]=L.layerGroup();const e=document.getElementById('n-'+c);if(e)e.textContent='('+(N[c]||0)+')';}
 const sigL=L.layerGroup().addTo(map);

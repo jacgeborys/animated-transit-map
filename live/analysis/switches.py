@@ -113,7 +113,7 @@ box-shadow:0 1px 6px rgba(0,0,0,.2);max-width:290px}.panel h1{font-size:15px;mar
 <div style="color:#666;font-size:11.5px;margin-top:6px">Wyblakłe = poza trasami liniowymi (zajezdnie, tory techniczne).
 Na trasach liczone jako limit 15 km/h od 3 m przed do 30 m za punktem.</div></div>
 <script>const F=__F__;const map=L.map('map',{preferCanvas:true}).setView([52.2297,21.0122],13);
-L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',{maxZoom:20,attribution:'&copy; OpenStreetMap, &copy; CARTO'}).addTo(map);
+let bg=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap'}).addTo(map);let nErr=0;bg.on('tileerror',()=>{if(++nErr===4){map.removeLayer(bg);L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}',{maxZoom:16,attribution:'&copy; Esri'}).addTo(map);}});
 for(const [a,b,x,t,o] of F)L.circleMarker([a,b],{radius:5,color:'#16181c',weight:1.3,dashArray:t?null:'2 2',
  fillColor:x?'#f0a500':'#2f6fd0',fillOpacity:o?.95:.25,opacity:o?1:.3}).bindPopup((x?'krzyżak':'rozjazd')+(t?' (tag OSM)':' (z geometrii)')).addTo(map);
 </script></body></html>"""
