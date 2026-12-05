@@ -213,22 +213,28 @@ Bash: `TA_MODE=bus py -3.11 <script>`; PowerShell: `$env:TA_MODE='bus'; py -3.11
   oriented in travel direction), matched to bus samples within 20 m and ±40°. Refresh the bus-lane pipeline first if OSM changed.
 - **Candidates**: 100 m bins with peak (7–9, 15–18) pace ≥ 30 s/km slower than free flow (3-bin smoothing), runs ≥ 300 m.
 - Hour grids (06) show speed without dwell; a blue band under the grid = existing bus lane.
-- **Animation** (`bus_anim.py`): every non-dwell GPS interval is spread over the 10 m network samples it covers (its own
-  shape; 31 M pieces) -> per 80 m directional cell and minute: distance, time, bus passages. Interval midpoints alone
-  left most cells empty. Free flow per cell = 2nd–4th fastest hours with >= 60 s observed (`REF_MIN_DT`, relaxed vs the
-  charts' 300 s), cells with >= 40 buses/day -> 14.5k cells. Each cell is pooled with its neighbours along the routes
-  (~240 m, sparse adjacency) — single 80 m cells flickered at every red light. Frame = rolling 30 min, every 1 min,
-  5:00–23:00 at 30 fps (1,081 frames, 36 s); colour = speed / free-flow speed on a CONTINUOUS ramp 20–100 % (5 discrete
-  classes flickered when a stretch wobbled around a class edge; 15 min window was also too jumpy), width (pt) =
-  0.5 + 0.85 * sqrt(buses in the window, capped at 100), grey = < 4 buses; directions offset 14 m. Bottom strip = city-wide buses "standing in traffic" = SIGNED sum of excess s per minute / 60
-  (clipping per cell-minute summed noise: ~2x too high). 24.11: ~270 at 8:00, ~280 at 16:30, ~60 at noon.
-  Drawn along the busiest shape through each cell, offset 6 m to the right so both directions show.
-  MP4s are git-ignored (~25 MB each); `FFMPEG` path as in `live/animate_live.py`.
+- **Animation** (`bus_anim.py`): every non-dwell GPS interval (<= 90 km/h) is spread over the 10 m network samples
+  it covers (its own shape; 34 M pieces) -> per 80 m directional cell and minute: distance, time, bus passages
+  (interval midpoints alone left most cells empty). Cells with >= 40 buses/day are pooled with their neighbours along
+  the routes (~240 m, sparse adjacency W). Free flow = 2nd-4th fastest hours of the POOLED stretch among hours with
+  >= 600 bus-metres (`REF_MIN_DM`) -> 30k of 36k cells drawn. Frame = rolling 30 min, every 1 min, 5:00-23:00 at
+  30 fps (1,081 frames, 36 s). Colour = speed / free-flow speed, continuous ramp 20-100 %, deep violet -> purple ->
+  magenta -> red -> orange -> yellow on a grey background (lightness rises monotonically, L* 11 -> 90, also under
+  protan/deutan/tritan simulation - colour-blind safe). Width (pt) = 0.25 + 0.28 * buses^0.75 (cap 120): hairline
+  for a few buses, trunks swell. Colour shown with >= 2 buses in the window. Directions offset 14 m.
+  Bottom strip = city-wide buses "standing in traffic" = SIGNED sum of excess s per minute / 60 (clipping per
+  cell-minute summed noise: ~2x too high). 24.11: ~330 at 8:00 and 16:30, ~90 at noon.
+  **Gaps fixed 6.12** (Okopowa, Al. Solidarnosci/W-Z bridge were missing): (1) free flow per 80 m cell needed
+  >= 60 s per hour -> half the cells on moderately busy streets failed, faster ones more often; now pooled + metres;
+  (2) colour needed >= 4 buses / window -> hid 4-6 buses/h streets; now 2; (3) `dm < 300 m` dropped 11 % of the
+  distance driven (normal 30-50 km/h with 20-40 s between fixes) -> replaced by `kmh <= 90`, also in
+  bus_corridors.py (charts: candidates 92 -> 96, without lane 277 -> 303 bus-h/day, top 5 unchanged).
+  The Trasa W-Z tunnel has no GPS (stays grey). MP4s are git-ignored (~26 MB each); `FFMPEG` as in live/animate_live.py.
 - `corridors.short()` no longer drops "Prymasa" (was "Al. Tysiąclecia"); tram outputs pick it up on the next tram run.
 
-Findings 24.11.2026: ~550 bus-h/day lost to congestion on cells with ≥ 60 buses; 92 candidate stretches, 80 of them
-(41.8 km, 277 bus-h/day) without a bus lane. Top: **Al. Prymasa Tysiąclecia southbound Metro Młynów → Armatnia**
-(20 bus-h/day; queue before Wolska / Kasprzaka at 2–6 km/h 7–10 and 15–18, 25–45 km/h off-peak — check a second
+Findings 24.11.2026: ~560 bus-h/day lost to congestion on cells with ≥ 60 buses; 96 candidate stretches, 81 of them
+(44.0 km, 303 bus-h/day) without a bus lane. Top: **Al. Prymasa Tysiąclecia southbound Metro Młynów → Armatnia**
+(23 bus-h/day; queue before Wolska / Kasprzaka at 2–6 km/h 7–10 and 15–18, 25–45 km/h off-peak — check a second
 day for roadworks), Al. Armii Ludowej W (has a lane, still 18 → 10 km/h), Al. Jerozolimskie W Muzeum Narodowe →
 Pl. Starynkiewicza (lane on most of it), Żwirki i Wigury S, Bitwy Warszawskiej 1920 r. SE, Targowa NW, Światowida.
 Known gaps: one weekday only; northbound Al. Prymasa Tysiąclecia mid-section runs on a differently named OSM way (no data there).

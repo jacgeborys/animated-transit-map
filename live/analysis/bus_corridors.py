@@ -110,7 +110,8 @@ def main():
     ns = pd.read_parquet(C.CACHE / f"net_samples_{C.DATE}.parquet")
     ns["idx"] = np.rint(ns.m / STEP).astype(int)
     iv = pd.read_parquet(C.CACHE / f"intervals_{C.DATE}.parquet")
-    iv = iv[~iv.anomaly & (iv.dm < 300)].join(obs.set_index("trip_id")[["shape_id", "route_id", "places"]], on="trip_id")
+    iv = iv[~iv.anomaly & (iv.kmh <= 90)].join(   # GPS jumps only; dm < 300 m dropped 11 % of distance (fast stretches)
+        obs.set_index("trip_id")[["shape_id", "route_id", "places"]], on="trip_id")
     iv["idx"] = np.rint((iv.m + iv.dm / 2) / STEP).astype(int)
     print(f"{len(iv):,} intervals, {obs.trip_id.nunique():,} observed bus trips")
 
