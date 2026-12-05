@@ -428,11 +428,14 @@ def fig_profile(R, iv, obs, st, title, line, a, b, fname):
             merged[-1] = (pm if pw >= w else m, pw + w, m)
         else:
             merged.append((m, w, m))
+    last, lvl = -1e9, 0
     for m, w, _ in merged:
         if w < 3:
             continue
         xc = (m - lo) / 1000
-        ax.annotate(f"czeka {w:.0f} s", (xc, 7), xytext=(xc, 18), fontsize=8.5, fontweight=700, color=C_SIG, ha="center",
+        lvl = (lvl + 1) % 3 if xc - last < 0.075 * (hi - lo) / 1000 else 0     # stagger labels that would overlap
+        last = xc
+        ax.annotate(f"czeka {w:.0f} s", (xc, 7), xytext=(xc, 18 + 8 * lvl), fontsize=8.5, fontweight=700, color=C_SIG, ha="center",
                     va="bottom", arrowprops=dict(arrowstyle="-|>", color=C_SIG, lw=0.8, mutation_scale=7), zorder=7,
                     bbox=dict(boxstyle="round,pad=0.15", fc=P.BG, ec="none"))
     ax.set_ylim(0, ymax); ax.set_xlim(0, x.iat[-1])
@@ -469,7 +472,7 @@ def fig_profile(R, iv, obs, st, title, line, a, b, fname):
         if l_ >= 3:
             ax2.text((xa + xb) / 2, h + base.max() * 0.03, f"+{l_:.0f} s", ha="center", va="bottom", fontsize=8.5,
                      fontweight=700, color=P.INK)
-    ax2.set_xlim(0, x.iat[-1]); ax2.set_ylim(0, max(base.max() * 1.25, 20))
+    ax2.set_xlim(0, x.iat[-1]); ax2.set_ylim(0, max(base.max() * 1.4, 20))
     ax2.set_ylabel("s na tramwaj vs wzorzec"); ax2.set_xlabel("km od przystanku " + a)
     ax2.grid(axis="y", color=P.RULE, lw=0.6); ax2.set_axisbelow(True)
     for s_ in ("top", "right"):
