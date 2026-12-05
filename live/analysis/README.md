@@ -128,7 +128,10 @@ Yearly figures = day × 250 working days (assumption, like the load factor).
 `_output/png/10_wolna_jazda.png` (map + top-15 ranking), `_output/png/11_profil_*.png` (speed vs distance profiles).
 
 - **Ideal run** per shape (10 m bins): stops only at platforms (perfect signal priority), ≤ `IDEAL_VMAX_KMH` 50, accel/brake
-  `IDEAL_ACC/DEC` 1.0 m/s², curves ≤ √(`IDEAL_LAT` 0.6 × radius) from the shape's heading change over 40 m. All ASSUMPTIONS
+  `IDEAL_ACC/DEC` 1.0 m/s², curves ≤ √(`IDEAL_LAT` 0.6 × radius) from the shape's heading change over 80 m (±40 m;
+  over 40 m GTFS-shape wiggles off the track - up to 12 m before Metro Ratusz Arsenał - read as R≈130 m curves; checked
+  against OSM track radii, the remaining dips there are the real S-bend at Pl. Bankowy, R≈110-240 m). Profiles of long
+  sections are drawn wider (width ∝ length above 4.5 km). All ASSUMPTIONS
   in `ta_config.py`. (0.8 m/s² made the stop zones come out faster than ideal → real trams brake/accelerate ≥ 1 m/s².)
   **Switches / track crossings ("rozjazdy", "krzyżaki")**: hard limit 15 km/h from 3 m before to 30 m after (rule from a tram
   professional; `switches.py` SW_*). Sources: OSM nodes `railway=switch|railway_crossing` on `railway=tram` ways

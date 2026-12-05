@@ -82,7 +82,10 @@ def ideal_edges(L, heads, stops_m, sw_m=()):
     n = int(np.ceil(L.length / BIN)) + 1
     vmax = C.IDEAL_VMAX_KMH / 3.6
     h = np.interp(np.arange(n), np.arange(len(heads)), np.unwrap(np.radians(heads))) if len(heads) > 1 else np.zeros(n)
-    k = 2
+    # heading change over +-40 m (80 m chord): GTFS shapes leave the track in small S-wiggles (up to 12 m before Metro
+    # Ratusz Arsenał) that over a 40 m chord read as R ~ 130 m curves (ideal 30 km/h on a straight track). Real tight
+    # corners still come out (90 deg, R 25 m -> ~20 km/h instead of 14) and mostly sit in 15 km/h switch zones anyway.
+    k = 4
     dth = np.abs(h[np.minimum(np.arange(n) + k, n - 1)] - h[np.maximum(np.arange(n) - k, 0)])
     radius = (2 * k * BIN) / np.maximum(dth, 1e-6)
     vcurve = np.sqrt(C.IDEAL_LAT * np.maximum(radius, 12))
@@ -402,7 +405,7 @@ def fig_profile(R, iv, obs, st, title, line, a, b, fname):
                 wait_pl[k] = dwell_ok[k] * w / d
                 dwell_ok[k] -= wait_pl[k]
                 plat_waits.append((m, w))
-    fig = plt.figure(figsize=(10, 8))
+    fig = plt.figure(figsize=(10 * max(1.0, (hi - lo) / 4500), 8))     # long sections wider (Wilanów 7.2 km -> 1.6x)
     fig.text(0.07, 0.972, title, fontsize=22, fontweight=800, family=P.HEAD, va="top", color=P.INK)
     fig.text(0.07, 0.918, f"{a} → {b}", fontsize=15, fontweight=700, family=P.HEAD, va="top", color=P.INK2)
     fig.text(0.07, 0.882, f"Linia {line} (kier. {hd}) · {len(runs)} przejazdów, wtorek 24.11.2026 · średni przejazd "
