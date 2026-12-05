@@ -107,7 +107,7 @@ Al. Solidarności × Al. Jana Pawła II (Kino Femina, +50…67 s, held 91–99 %
 Rondo Radosława 20 s vs 40 s.
 
 ## Part 3 — Polish PNG set for sharing (`pngs.py`)
-`py -3.11 pngs.py` (~15 s, after `corridors.py`) → `_output/png/`: 01 map of the worst junction movements, 02 junction ranking
+`py -3.11 pngs.py` (~15 s, after `corridors.py`) → `_output/png/tram/`: 01 map of the worst junction movements, 02 junction ranking
 (passenger-h/day, s per passenger, per year; no money values), 03 one card per top-16 junction (zoomed diagram over OSM streets +
 movement table), 04 corridor ranking (min/km split), 05 speed strips per corridor from the city-centre end, 06 hour × distance
 grids (Puławska, Grójecka, Targowa, Al. Solidarności, Marszałkowska, Sobieskiego, Światowida), 07 morning-peak speed map,
@@ -125,7 +125,7 @@ Yearly figures = day × 250 working days (assumption, like the load factor).
 
 ## Part 4 — slow running + Garmin-style speed profiles (`slow_running.py`)
 `py -3.11 slow_running.py` (~25 s, after `corridors.py`) → `_output/slow_running_<date>.csv`, `_cache/slowrun_bins_<date>.parquet`,
-`_output/png/10_wolna_jazda.png` (map + top-15 ranking), `_output/png/11_profil_*.png` (speed vs distance profiles).
+`_output/png/tram/10_wolna_jazda.png` (map + top-15 ranking), `_output/png/tram/11_profil_*.png` (speed vs distance profiles).
 
 - **Ideal run** per shape (10 m bins): stops only at platforms (perfect signal priority), ≤ `IDEAL_VMAX_KMH` 50, accel/brake
   `IDEAL_ACC/DEC` 1.0 m/s², curves ≤ √(`IDEAL_LAT` 0.6 × radius) from the shape's heading change over 80 m (±40 m;
@@ -184,6 +184,45 @@ Worst: Puławska S at Rakowiecka (18 km/h, 38 s/tram), **Dywizjonu 303 W Koło �
 line 7; the bridge itself is fast, ~45 km/h). Line 7 Rondo Waszyngtona → Dw. Centralny: 9:29 real vs 6:17 ideal (5:46 before
 the switch limit).
 
+## Part 5 — buses: corridors, congestion by hour, bus-lane candidates (`TA_MODE=bus`)
+Same matching as the trams, separate files: `ta_config.MODE` comes from the environment variable `TA_MODE` (default
+`tram`); bus runs use `_cache/bus/`, `_output/bus/` and `_output/png/bus/` (tram PNGs live in `_output/png/tram/`).
+Bash: `TA_MODE=bus py -3.11 <script>`; PowerShell: `$env:TA_MODE='bus'; py -3.11 <script>`.
+
+| # | Script | Output | Time |
+|---|--------|--------|------|
+| B1 | `match_trips.py` | `_cache/bus/*.parquet` (6.9 M fixes, 1,715 buses) | ~12 min |
+| B2 | `network.py` | `_cache/bus/net_samples_<date>.parquet` | ~5 min |
+| B3 | `bus_corridors.py` | `_output/bus/corridors_<date>.json/.csv`, `bus_lane_candidates_<date>.csv` | ~2 min |
+| B4 | `bus_pngs.py` | `_output/png/bus/`: 04, 05, 06 (14 most congested), 12 maps, 13 candidates | ~1 min |
+
+- **Bus size** (places) from the PLANNED GTFS `fleet_type` (`G-np18m` 150, `H-el18m` 135, `M-np12m` 95, `L-el12m` 85,
+  `K-np8-10m` 55; `ta_config.BUS_PLACES`, assumption). Planned type = actual on every trip on 24.11 (crosstab diagonal).
+- **Corridors are line-agnostic** (a bus lane belongs to a street): buses/day per 50 m cell of a named street *per travel
+  direction* (4 heading sectors) ≥ 250 (= `CORR_MIN_BUSES` / 2); per-direction because on dual carriageways the two
+  directions fall in different cells (a both-way threshold dropped Puławska, Górczewska, Żwirki i Wigury...). Parts
+  ≥ 1.2 km (DBSCAN 60 m). Reference = longest shape run along the part, bridging ≤ 200 m gaps (`REF_GAP`), **cut at the
+  point farthest from its start** — otherwise a line running out and back along a street (terminus loop) folded the
+  reference onto itself (Al. Jerozolimskie came out as a 5 km loop, one direction only). Streets in several parts are
+  named "Street: first stop – last stop". 57 corridors, ~122 km of street on 24.11.
+- **Congestion** = time WITHOUT platform dwell (a lane does not shorten boarding). Free flow per 100 m bin & direction
+  = mean pace of the 2nd–4th fastest hours (hour-bins with ≥ 300 s observed). Lost time = Σ (dt − dm × free-flow pace)
+  per (bin, hour), clipped at 0 → bus-h/day. Map cells: same on 80 m directional cells.
+- **Existing bus lanes**: `bus_lanes/_output/bus_lane_need.gpkg` layer `bus_dir`, `bus_lane = 1` (OSM-only lanes, geometry
+  oriented in travel direction), matched to bus samples within 20 m and ±40°. Refresh the bus-lane pipeline first if OSM changed.
+- **Candidates**: 100 m bins with peak (7–9, 15–18) pace ≥ 30 s/km slower than free flow (3-bin smoothing), runs ≥ 300 m.
+- Hour grids (06) show speed without dwell; a blue band under the grid = existing bus lane.
+- `corridors.short()` no longer drops "Prymasa" (was "Al. Tysiąclecia"); tram outputs pick it up on the next tram run.
+
+Findings 24.11.2026: ~550 bus-h/day lost to congestion on cells with ≥ 60 buses; 92 candidate stretches, 80 of them
+(41.8 km, 277 bus-h/day) without a bus lane. Top: **Al. Prymasa Tysiąclecia southbound Metro Młynów → Armatnia**
+(20 bus-h/day; queue before Wolska / Kasprzaka at 2–6 km/h 7–10 and 15–18, 25–45 km/h off-peak — check a second
+day for roadworks), Al. Armii Ludowej W (has a lane, still 18 → 10 km/h), Al. Jerozolimskie W Muzeum Narodowe →
+Pl. Starynkiewicza (lane on most of it), Żwirki i Wigury S, Bitwy Warszawskiej 1920 r. SE, Targowa NW, Światowida.
+Known gaps: one weekday only; northbound Al. Prymasa Tysiąclecia mid-section runs on a differently named OSM way (no data there).
+
 ## Next
-Buses through the same pipeline; a full week incl. Saturday; before/after around a junction retune; ZTM stop-level
+Buses: a second weekday (+ Saturday) to separate one-off works from daily congestion; bus junction movements / signal
+waits like the tram part 2.
+Trams: a full week incl. Saturday; before/after around a junction retune; ZTM stop-level
 boardings instead of the load-factor assumption.

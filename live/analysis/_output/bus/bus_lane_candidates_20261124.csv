@@ -1,0 +1,93 @@
+cid,street,dir,compass,s0,s1,len_m,from,to,ref_kmh,peak_kmh,peak_s_per_bus,lost_bus_h,lost_pax_h,peak_tph,lane_share,lines
+6,Al. Prymasa Tysiąclecia,out,S,600,2400,1800,Metro Młynów,Armatnia,16.6,8.4,357.0,20.2,1177.0,30.5,0.0,136 167 178 184 186 414 523
+2,Al. Armii Ludowej,out,W,1400,1900,500,Marszałkowska,GUS,18.3,9.6,88.0,14.7,795.0,54.5,0.58,138 143 151 182 187 188 411 502 514 520 523 525
+12,Al. Jerozolimskie: Most Poniatowskiego – Pl. Starynkiewicza,out,W,1000,2500,1500,Muzeum Narodowe,Pl. Starynkiewicza,16.9,13.5,82.0,13.3,645.0,46.0,0.69,111 117 127 128 131 157 158 159 171 175 504 507 517 520 521 525
+56,Żwirki i Wigury,out,S,1200,3300,2100,Banacha - Szpital,Leżajska,16.6,10.6,245.0,11.3,663.0,23.5,0.0,128 136 141 154 172 175 188 228 504
+12,Al. Jerozolimskie: Most Poniatowskiego – Pl. Starynkiewicza,in,E,1200,2400,1200,Pl. Starynkiewicza,Muzeum Narodowe,18.5,13.3,90.0,9.4,497.0,32.0,0.56,111 117 127 128 131 157 158 171 175 504 507 517 520 521 525
+16,Bitwy Warszawskiej 1920 roku,in,SE,0,800,800,Rondo Zesłańców Syberyjskich,Szczęśliwicka,11.5,7.7,126.0,9.3,451.0,14.0,0.0,136 159 172 186 191 208 414
+48,Targowa,out,NW,0,1200,1200,Kijowska,Dw. Wileński,17.6,11.5,119.0,9.3,488.0,27.0,0.0,102 120 123 125 135 138 146 147 162 166 169 170 202 338 509 512
+12,Al. Jerozolimskie: Most Poniatowskiego – Pl. Starynkiewicza,out,W,2700,3500,800,Dw. Centralny,Pl. Starynkiewicza,16.3,11.0,85.0,8.9,461.0,46.0,0.54,111 117 127 128 131 157 158 159 171 175 504 507 517 520 521 525
+53,Światowida,in,NE,0,1000,1000,Tarchomin,Milenijna,18.3,11.9,106.0,8.5,376.0,36.5,0.0,126 133 152 186 211 314 509 516 518
+56,Żwirki i Wigury,in,N,1300,2600,1300,Novotel,Banacha - Szpital,17.7,11.6,140.0,8.3,482.0,23.5,0.0,128 136 141 154 172 175 188 228 504
+13,Al. Jerozolimskie: Grzymały-Sokołowskiego – PKP WKD Al. Jerozolimskie,in,NE,2100,2500,400,PKP WKD Al. Jerozolimskie,Śmigłowca,17.1,6.9,123.0,8.1,398.0,46.0,0.29,127 136 154 158 159 167 172 178 182 184 187 191 208 517 523 717 817
+23,Grochowska,in,W,0,1100,1100,Pl. Szembeka,Wiatraczna,23.6,17.2,62.0,8.0,396.0,37.0,0.0,123 125 141 142 143 145 148 173 183 521 702 704 720 722 730 N24
+53,Światowida,out,SW,0,800,800,Białołęka - Ratusz,Myśliborska,18.5,10.9,108.0,7.8,341.0,28.5,0.0,126 133 152 186 211 314 509 516 518
+31,Marsa,in,SW,0,700,700,Okularowa,PKP Gocławek,17.7,10.9,89.0,7.8,406.0,28.5,0.0,115 143 145 173 183 225 402 514 520 N25
+43,Płowiecka,out,SE,0,300,300,Płowiecka,Edisona,11.2,5.4,102.0,7.6,385.0,36.0,0.0,125 142 143 145 161 173 183 305 411 502 521 525 702 704 720 722 730
+18,Czerniakowska,in,N,1500,2100,600,Pl. Bernardyński,Sielce,17.6,10.6,80.0,7.0,353.0,33.5,0.0,107 108 131 141 159 162 167 180 185 187
+18,Czerniakowska,out,S,1100,1700,600,Bartycka,Sielce,18.6,12.2,62.0,6.5,298.0,29.0,0.0,107 108 131 141 159 162 167 180 185 187
+36,Ostrobramska,out,E,100,900,800,Przyczółek Grochowski,Poligonowa,19.1,11.7,96.0,6.2,399.0,27.0,0.0,115 125 143 145 151 158 161 168 173 182 225 402 411 502 514 520 525 N24
+54,Bonifacego,out,SW,600,1700,1100,Klarysewska,Stegny,13.3,10.5,81.0,6.1,304.0,28.0,0.2,108 148 163 172 185 187 189 519
+26,Indiry Gandhi,in,NE,300,1200,900,Szpital Południowy,Polinezyjska,15.8,11.9,66.0,6.0,246.0,38.0,0.0,136 148 163 179 185 192 217 229 319 503
+15,Białobrzeska,in,NE,500,1000,500,Opaczewska,Rokosowska,12.7,5.3,159.0,5.8,287.0,22.0,0.0,154 157 172 184 208 414
+26,Indiry Gandhi,out,SW,300,1100,800,Teligi,Miklaszewskiego,16.2,12.8,48.0,5.5,240.0,37.0,0.0,136 148 163 179 185 192 217 229 319 503
+22,Bora-Komorowskiego,in,W,0,1100,1100,Bora - Komorowskiego,Wał Gocławski,22.4,16.4,65.0,4.7,287.0,41.0,0.0,111 117 123 147 148 219 225 311 411 507 509 E-1 N22
+24,Górczewska,out,W,2900,3200,300,przy Klemensiewicza,,11.8,5.9,94.0,4.6,257.0,27.0,0.35,105 122 149 167 171 177 189 190 249 523 714 719 729 743
+7,Al. Stanów Zjednoczonych,out,N,2400,3100,700,Przyczółek Grochowski,Wiatraczna,12.4,8.6,76.0,4.3,259.0,45.0,0.65,125 138 141 143 151 182 188 411 502 514 520 523 525 E-1
+50,Wawelska,in,E,1000,1600,600,Wawelska,Pomnik Lotnika,15.2,10.6,61.0,4.3,233.0,24.5,0.9,143 167 182 187 188 523
+30,Lazurowa,out,S,800,1500,700,Szobera,Siemiatycka,16.1,11.2,59.0,4.2,222.0,23.5,0.0,105 112 122 149 167 177 189 190 220 N42
+33,Modlińska,out,NW,3700,4100,400,Ekspresowa,Braci Zawadzkich,16.9,11.1,44.0,4.1,195.0,27.5,0.0,126 152 186 211 314 326 509 511 516 518 705 723 731 735 736
+21,Hynka,in,SE,0,400,400,Radarowa,Astronautów,14.8,8.8,67.0,3.8,251.0,28.0,0.0,141 189 401 402
+39,Powstańców Śląskich: Hala Wola – Radiowa,in,S,700,1700,1000,Dywizjonu 303,Pl. Kasztelański,13.3,10.3,71.0,3.7,194.0,19.5,0.0,112 122 171 177 190 249 349 523 743 N42 N43
+19,Człuchowska,in,E,0,300,300,przy Raginisa,,15.5,8.5,56.0,3.6,202.0,28.5,0.08,112 122 177 189 190 249 743
+39,Powstańców Śląskich: Hala Wola – Radiowa,in,S,0,300,300,Czumy,Pl. Kasztelański,14.1,6.6,88.0,3.5,176.0,19.5,0.0,112 122 171 177 190 249 349 523 743 N42 N43
+33,Modlińska,out,NW,1400,1800,400,Kanał Żerański,Ekspresowa,20.0,14.2,29.0,3.4,119.0,27.5,0.25,126 152 186 211 314 326 509 511 516 518 705 723 731 735 736
+51,Wałbrzyska,in,W,0,500,500,Wróbla,Metro Służew,15.5,12.0,34.0,3.2,186.0,26.0,0.0,189 193 317 401 402
+36,Ostrobramska,out,NE,3400,3700,300,przy Zajezdnia Ostrobramska,,9.8,6.3,59.0,3.0,149.0,27.0,0.0,115 125 143 145 151 158 161 168 173 182 225 402 411 502 514 520 525 N24
+36,Ostrobramska,out,E,1400,1700,300,Poligonowa,CH Promenada,12.6,10.2,20.0,2.9,140.0,27.0,0.0,115 125 143 145 151 158 161 168 173 182 225 402 411 502 514 520 525 N24
+13,Al. Jerozolimskie: Grzymały-Sokołowskiego – PKP WKD Al. Jerozolimskie,out,SW,2000,2300,300,Berestecka,Śmigłowca,18.0,12.6,26.0,2.9,134.0,48.0,0.0,127 136 154 158 159 167 172 178 182 184 187 191 208 517 523 717 817
+32,Marynarska,out,E,800,1200,400,przy Postępu,,14.6,9.6,50.0,2.9,176.0,24.0,0.0,189 401 402 504
+37,Powsińska,in,NW,700,1300,600,Sadyba,Limanowskiego,17.0,11.7,39.0,2.8,139.0,22.0,0.0,108 131 163 172 180 185 187 189
+56,Żwirki i Wigury,in,N,600,1000,400,Uniwersytet Medyczny,Banacha - Szpital,16.4,12.2,31.0,2.7,134.0,23.5,0.32,128 136 141 154 172 175 188 228 504
+24,Górczewska,out,W,1600,2100,500,Grodkowska,Metro Bemowo,15.3,9.5,44.0,2.5,130.0,27.0,0.0,105 122 149 167 171 177 189 190 249 523 714 719 729 743
+23,Grochowska,out,E,1100,1400,300,Wspólna Droga,Żółkiewskiego,19.1,14.8,16.0,2.5,115.0,41.5,0.0,123 125 141 142 143 145 148 173 183 521 702 704 720 722 730 N03
+15,Białobrzeska,out,SW,400,700,300,Hala Kopińska,Dunajecka,12.6,7.0,69.0,2.4,138.0,15.5,0.0,154 157 172 184 208 414
+13,Al. Jerozolimskie: Grzymały-Sokołowskiego – PKP WKD Al. Jerozolimskie,out,SW,200,700,500,Grzymały-Sokołowskiego,Rondo Zesłańców Syberyjskich,19.6,13.8,38.0,2.4,131.0,48.0,0.0,127 136 154 158 159 167 172 178 182 184 187 191 208 517 523 717 817
+11,Al. Solidarności,in,SW,100,400,300,Rzeszotarskiej,Dw. Wileński,16.5,11.8,26.0,2.3,109.0,17.5,1.0,111 120 135 138 160 190 338 509 512
+34,Most Łazienkowski,out,E,200,600,400,Torwar,Wał Miedzeszyński,37.6,21.0,30.0,2.3,158.0,25.0,1.0,138 141 143 151 182 187 188 411 502 514 520 523 525
+50,Wawelska,out,W,800,1100,300,Al. Wielkopolski,Pomnik Lotnika,18.6,14.0,19.0,2.1,114.0,23.0,0.46,143 167 182 187 188 523
+54,Bonifacego,in,NE,700,1100,400,Stegny,Św. Bonifacego,16.0,12.8,23.0,2.1,97.0,30.5,0.0,108 148 163 172 185 187 189 519 N33
+54,Bonifacego,in,NE,0,300,300,przy Klarysewska,,16.9,12.2,25.0,2.1,100.0,30.5,0.0,108 148 163 172 185 187 189 519 N33
+51,Wałbrzyska,out,E,200,600,400,Al. Lotników,Wróbla,16.5,13.4,20.0,2.0,105.0,25.5,0.0,189 193 317 401 402 N33
+27,Sobieskiego,in,NW,1300,1800,500,Mangalia,Kostrzewskiego,16.8,12.8,27.0,2.0,87.0,25.0,0.0,107 116 148 166 172 503 519 E-2
+18,Czerniakowska,out,S,400,800,400,Zaruskiego,Bartycka,19.9,14.3,28.0,2.0,107.0,29.0,0.0,107 108 131 141 159 162 167 180 185 187
+24,Górczewska,in,E,2600,3200,600,Os. Górczewska,Klemensiewicza,15.8,13.9,19.0,1.9,89.0,35.5,0.26,105 122 149 167 171 177 189 190 249 349 523 714 719 729 743 N42 N43
+48,Targowa,in,SE,700,1100,400,przy Dw. Wileński,,13.6,10.4,24.0,1.9,68.0,33.0,0.41,111 120 123 135 138 162 166 169 170 338 509 512
+37,Powsińska,in,NW,0,300,300,przy Limanowskiego,,17.6,10.0,47.0,1.9,112.0,22.0,0.0,108 131 163 172 180 185 187 189
+45,Saska,out,SE,1200,1700,500,Stacja Krwiodawstwa,Ateńska,23.7,16.7,32.0,1.8,116.0,26.5,0.0,111 123 147 411 507 509 E-1
+18,Czerniakowska,in,N,1000,1300,300,Sielce,Bartycka,22.1,17.0,15.0,1.8,84.0,33.5,0.0,107 108 131 141 159 162 167 180 185 187
+33,Modlińska,in,SE,3700,4100,400,Braci Zawadzkich,Obrazkowa,18.4,13.2,31.0,1.8,98.0,46.0,0.0,126 152 186 211 314 326 509 511 516 518 705 723 731 735 736
+37,Powsińska,out,SE,700,1100,400,Limanowskiego,Sadyba,16.9,13.5,21.0,1.7,82.0,24.0,0.0,108 131 163 172 180 185 187 189
+14,Belwederska,in,NW,700,1000,300,przy Spacerowa,,13.4,10.4,24.0,1.7,72.0,21.0,0.0,116 166 180 503 E-2
+53,Światowida,in,SE,1300,1700,400,Mehoffera,Myśliborska,15.5,12.3,25.0,1.7,95.0,36.5,0.0,126 133 152 186 211 314 509 516 518
+44,Radzymińska,in,SW,0,600,600,Kościeliska,Jórskiego,21.8,17.1,27.0,1.7,94.0,28.5,0.81,140 156 190 199 212 262 340 356 512 738 L40 L44 L45 L46
+44,Radzymińska,out,NE,1500,1900,400,Tużycka,Krynoliny,14.5,11.4,20.0,1.6,85.0,26.5,0.0,140 156 190 199 212 245 262 340 356 512 738
+19,Człuchowska,out,W,1000,1300,300,przy Rozłogi,,13.6,10.5,24.0,1.6,87.0,24.5,0.0,112 122 177 189 190 249 349 743 N42
+21,Hynka,out,NW,1200,1600,400,przy Radarowa,,15.6,10.1,37.0,1.6,106.0,20.0,0.0,141 189 317 401 402
+25,Głębocka,in,S,500,900,400,Jesiennych Liści,CH Targówek,19.1,15.5,18.0,1.6,76.0,22.0,0.22,112 120 126 132 152 160 212 240 256 332 527
+36,Ostrobramska,in,W,1400,1700,300,Zamieniecka,Poligonowa,14.1,11.1,21.0,1.6,79.0,29.5,0.0,125 147 151 158 168 182 225 402 411 502 514 520 523 525 N02 N22
+44,Radzymińska,out,NE,100,600,500,Bieżuńska,Jórskiego,21.6,17.5,20.0,1.6,75.0,26.5,0.21,140 156 190 199 212 245 262 340 356 512 738
+36,Ostrobramska,in,W,700,1000,300,Zamieniecka,Przyczółek Grochowski,18.3,16.1,8.0,1.6,85.0,29.5,0.0,125 147 151 158 168 182 225 402 411 502 514 520 523 525 N02 N22
+35,Nowoursynowska,out,SE,200,500,300,Noskowskiego,Nowoursynowska,13.1,11.5,11.0,1.5,78.0,22.0,0.0,148 166 189 193 317 401 402 N33
+4,Al. Sikorskiego,out,S,1400,1700,300,przy Bergamotki,,24.3,18.2,15.0,1.5,67.0,25.0,0.09,107 148 163 166 185 189 402 503 519
+24,Górczewska,in,E,1900,2200,300,Klemensiewicza,Metro Bemowo,20.9,15.1,20.0,1.5,71.0,35.5,0.0,105 122 149 167 171 177 189 190 249 349 523 714 719 729 743 N42 N43
+47,Szaserów,in,W,0,300,300,Garwolińska,Szaserów - Szpital,16.5,12.4,22.0,1.5,81.0,19.0,0.0,102 188 202 523
+46,Skarbka z Gór,in,S,100,900,800,Os. Derby VI,Os. Derby,19.5,15.4,29.0,1.4,79.0,23.5,0.0,132 152 160 234 527
+25,Głębocka,out,N,800,1200,400,przy CH Targówek,,20.0,14.8,25.0,1.4,84.0,17.0,0.0,112 120 126 132 134 160 212 226 240 256 326 332 527
+33,Modlińska,in,SE,2800,3100,300,Obrazkowa,Ekspresowa,25.4,20.1,11.0,1.3,60.0,46.0,1.0,126 152 186 211 314 326 509 511 516 518 705 723 731 735 736
+45,Saska,in,N,700,1200,500,Saska,Walecznych,20.4,16.3,18.0,1.2,65.0,26.0,0.0,111 123 147 411 507 509 E-1
+38,Powstańców Śląskich: Ogrody Działkowe Bemowo – Nowe Bemowo,in,NE,500,800,300,Nowe Bemowo,Piastów Śląskich,16.5,11.1,32.0,1.1,47.0,14.0,0.0,112 122 171 184 201 220
+53,Światowida,in,S,3300,3600,300,Grzymalitów,Stefanika,16.3,13.8,12.0,1.1,17.0,36.5,0.0,126 133 152 186 211 314 509 516 518
+52,Łopuszańska,in,E,600,1000,400,Przedpole,Orzechowa,17.8,14.4,19.0,1.1,66.0,23.5,0.0,136 154 172 187 189 401 402 517
+44,Radzymińska,in,SW,1600,1900,300,Krynoliny,Tużycka,15.2,12.4,16.0,1.1,60.0,28.5,0.54,140 156 190 199 212 262 340 356 512 738 L40 L44 L45 L46
+33,Modlińska,out,NW,2700,3100,400,Konwaliowa,Białołęka - Ratusz,22.1,16.4,17.0,1.1,58.0,27.5,0.0,126 152 186 211 314 326 509 511 516 518 705 723 731 735 736
+56,Żwirki i Wigury,in,N,2800,3100,300,Leżajska,Baleya,15.3,11.9,13.0,1.0,45.0,23.5,0.0,128 136 141 154 172 175 188 228 504
+27,Sobieskiego,out,SE,1300,1600,300,Idzikowskiego,Tor Stegny,15.0,11.9,19.0,1.0,49.0,18.0,0.0,116 148 166 172 503 519 E-2
+30,Lazurowa,in,N,1000,1500,500,Siemiatycka,Batalionów Chłopskich,16.2,13.1,16.0,1.0,50.0,23.5,0.0,105 112 122 177 189 190 220
+45,Saska,out,S,700,1000,300,Walecznych,Saska,17.4,13.2,20.0,1.0,58.0,26.5,0.0,111 123 147 411 507 509 E-1
+18,Czerniakowska,out,S,2500,2800,300,Chełmska,Al. Witosa,18.9,14.1,13.0,0.9,47.0,29.0,0.0,107 108 131 141 159 162 167 180 185 187
+29,Korkowa,out,E,0,300,300,Łysakowska,Potockich,11.4,9.4,19.0,0.9,57.0,14.5,0.0,115 173 305 402 520
+30,Lazurowa,in,N,200,500,300,Batalionów Chłopskich,Szobera,19.5,15.8,9.0,0.7,35.0,23.5,0.0,105 112 122 177 189 190 220
+39,Powstańców Śląskich: Hala Wola – Radiowa,out,N,1300,1600,300,Metro Bemowo,Dywizjonu 303,16.4,13.6,14.0,0.7,39.0,19.5,0.0,112 122 129 149 171 177 190 249 320 523 714 729 743
+39,Powstańców Śląskich: Hala Wola – Radiowa,out,N,800,1100,300,Pl. Kasztelański,Kazubów,11.3,10.2,10.0,0.6,33.0,19.5,0.0,112 122 129 149 171 177 190 249 320 523 714 729 743
+53,Światowida,out,N,3400,3700,300,Stefanika,Nowodwory,18.1,14.8,9.0,0.5,22.0,28.5,0.5,126 133 152 186 211 314 509 516 518

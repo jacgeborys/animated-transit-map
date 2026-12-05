@@ -5,6 +5,7 @@ Everything that is an ASSUMPTION (not measured) is marked as such — change it 
 priority_scenarios.py / report.py; the measured tables do not depend on it.
 """
 
+import os
 from pathlib import Path
 
 DATE = "20261124"                       # positions_<DATE>.csv in live/data/
@@ -13,8 +14,13 @@ ROOT       = Path(__file__).resolve().parents[2]
 LIVE_DATA  = ROOT / "live" / "data"
 RAW_DIR    = ROOT / "data" / "raw"
 HERE       = Path(__file__).resolve().parent
-CACHE      = HERE / "_cache"
-OUT        = HERE / "_output"
+# MODE: "tram" (default) or "bus" - set with the environment variable TA_MODE=bus.
+# Bus runs keep their own cache / outputs so the tram results are never overwritten.
+MODE       = os.environ.get("TA_MODE", "tram").lower()
+assert MODE in ("tram", "bus"), MODE
+CACHE      = HERE / "_cache" / ("bus" if MODE == "bus" else "")
+OUT        = HERE / "_output" / ("bus" if MODE == "bus" else "")
+PNG        = HERE / "_output" / "png" / MODE        # shareable PNG sets: png/tram, png/bus
 OSM_ROADS  = Path(r"D:\QGIS\mapy_warszawy_misc\data\osm\roads.shp")
 CRS        = 2180                       # PL-1992, metres
 
@@ -75,3 +81,9 @@ IDEAL_ACC      = 1.0      # m/s², acceleration with standing passengers (modern
 IDEAL_DEC      = 1.0      # m/s², service braking
 IDEAL_LAT      = 0.6      # m/s², lateral acceleration in curves -> v = sqrt(0.6 * radius) (R 25 m -> 14 km/h)
 STOP_ZONE_M    = 100      # +- this around a platform = braking / pulling away (10 s GPS smears dwell into "moving")
+
+# ---------------------------------------------------------------- BUSES (TA_MODE=bus) — ASSUMPTIONS
+# Places per bus by the PLANNED GTFS fleet_type prefix (vehicle numbers are not mapped for buses).
+# Typical ZTM vehicles, nominal capacity (Solaris Urbino 18 / 12, mini) — order of magnitude, +-15 %.
+BUS_PLACES = {"G": 150, "H": 135, "M": 95, "L": 85, "K": 55}
+BUS_PLACES_DEFAULT = 100

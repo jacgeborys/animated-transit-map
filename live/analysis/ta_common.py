@@ -18,7 +18,12 @@ def hms(s: pd.Series) -> np.ndarray:
     return (p[0] * 3600 + p[1] * 60 + p[2]).to_numpy()
 
 
-def fleet_lookup(numbers: pd.Series) -> pd.DataFrame:
+def fleet_lookup(numbers: pd.Series, fleet_type: pd.Series = None) -> pd.DataFrame:
+    if C.MODE == "bus":         # buses: planned GTFS fleet_type ("G-np18m" ...) -> places (assumption, ta_config.BUS_PLACES)
+        ft = fleet_type.fillna("").astype(str)
+        return pd.DataFrame({"model": ft.replace("", "unknown"),
+                             "places": ft.str[:1].map(C.BUS_PLACES).fillna(C.BUS_PLACES_DEFAULT).astype(float),
+                             "length_m": np.nan}, index=numbers.index)
     n = pd.to_numeric(numbers, errors="coerce")
     out = pd.DataFrame({"model": "unknown", "places": np.nan, "length_m": np.nan}, index=numbers.index)
     for lo, hi, typ, places, length, _ in C.FLEET:
@@ -29,7 +34,7 @@ def fleet_lookup(numbers: pd.Series) -> pd.DataFrame:
 
 def load_gtfs():
     """Tram trips of the day, their stop_times (sec since midnight, m along shape) and shapes (EPSG:2180)."""
-    C.CACHE.mkdir(exist_ok=True)
+    C.CACHE.mkdir(parents=True, exist_ok=True)
     f_trips, f_st, f_shp = (C.CACHE / f"{n}_{C.DATE}.parquet" for n in ("trips", "stop_times", "shapes"))
     if f_trips.exists() and f_st.exists() and f_shp.exists():
         return pd.read_parquet(f_trips), pd.read_parquet(f_st), pd.read_parquet(f_shp)
@@ -37,11 +42,11 @@ def load_gtfs():
     g = gtfs_dir()
     iso = f"{C.DATE[:4]}-{C.DATE[4:6]}-{C.DATE[6:]}"
     routes = pd.read_csv(g / "routes.txt", dtype=str)
-    trams = set(routes.loc[routes.route_type == "0", "route_id"])
+    trams = set(routes.loc[routes.route_type == ("3" if C.MODE == "bus" else "0"), "route_id"])
     trips = pd.read_csv(g / "trips.txt", dtype=str)
     trips = trips[trips.service_id.str.startswith(iso) & trips.route_id.isin(trams)].copy()
     if trips.empty:
-        raise SystemExit(f"{g.name} has no tram trips on {iso}")
+        raise SystemExit(f"{g.name} has no {C.MODE} trips on {iso}")
     keep = set(trips.trip_id)
     st = pd.concat(ch[ch.trip_id.isin(keep)] for ch in pd.read_csv(
         g / "stop_times.txt", dtype={"trip_id": str, "stop_id": str}, chunksize=2_000_000,
@@ -73,11 +78,11 @@ def shape_lines(shp: pd.DataFrame) -> dict:
 
 def load_fixes() -> pd.DataFrame:
     """Tram GPS fixes of the day: line, brigade, vehicle, t (sec since midnight), x, y."""
-    f = C.CACHE / f"tram_fixes_{C.DATE}.parquet"
+    f = C.CACHE / f"{C.MODE}_fixes_{C.DATE}.parquet"
     if f.exists():
         return pd.read_parquet(f)
     cols = ["vehicle_type", "Lines", "Brigade", "VehicleNumber", "Lat", "Lon", "gps_time"]
-    df = pd.concat(c[c.vehicle_type == "Tram"] for c in pd.read_csv(
+    df = pd.concat(c[c.vehicle_type == ("Bus" if C.MODE == "bus" else "Tram")] for c in pd.read_csv(
         C.LIVE_DATA / f"positions_{C.DATE}.csv", usecols=cols, dtype=str, chunksize=2_000_000, on_bad_lines="skip"))
     df["gps_time"] = pd.to_datetime(df.gps_time, errors="coerce")
     df = df.dropna(subset=["gps_time", "Lat", "Lon"])
@@ -86,7 +91,7 @@ def load_fixes() -> pd.DataFrame:
     out = pd.DataFrame({"line": df.Lines.to_numpy(), "brigade": df.Brigade.to_numpy(), "veh": df.VehicleNumber.to_numpy(),
                         "t": (df.gps_time - day0).dt.total_seconds().to_numpy(), "x": pts.x, "y": pts.y})
     out = out.drop_duplicates(["veh", "t"]).sort_values(["veh", "t"]).reset_index(drop=True)
-    C.CACHE.mkdir(exist_ok=True)
+    C.CACHE.mkdir(parents=True, exist_ok=True)
     out.to_parquet(f)
     return out
 

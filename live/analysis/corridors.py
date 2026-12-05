@@ -67,7 +67,7 @@ Józefa Marii Ludwika Mieczysława Wincentego Gabriela Kazimierza Bolesława Hen
 Wojciecha Andrzeja Karola Antoniego Piotra Michała Stanisława Juliana Fryderyka Emilii Haliny Leopolda Ryszarda Cypriana
 Tomasza Feliksa Hugona Witolda Jarosława Lucjana Edwarda Eugeniusza Floriana Wacława Władysławy Gustawa""".split())
 PREFIX = {"Aleja": "Al.", "Aleje": "Al.", "Plac": "Pl.", "Rondo": "Rondo", "Most": "Most"}
-TITLES = {"Generała", "Generał", "Świętego", "Świętych", "Księdza", "Księcia", "Marszałka", "Prymasa", "Kardynała"}
+TITLES = {"Generała", "Generał", "Świętego", "Świętych", "Księdza", "Księcia", "Marszałka", "Kardynała"}   # "Prymasa" kept: Al. Prymasa Tysiąclecia
 
 
 def short(name):

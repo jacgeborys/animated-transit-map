@@ -173,7 +173,7 @@ def main():
                     "m_first": g.mc.iloc[0], "m_last": g.mc.iloc[-1], "shape_len": L,
                     "coverage": (g.mc.iloc[-1] - g.mc.iloc[0]) / L, "lat_median_s": g.lat_s.median()})
     obs = pd.DataFrame(obs).merge(trips, on="trip_id")
-    obs = obs.join(T.fleet_lookup(obs.veh))
+    obs = obs.join(T.fleet_lookup(obs.veh, obs.fleet_type))
     iv = pd.concat(ivs, ignore_index=True); ps = pd.concat(pss, ignore_index=True)
 
     pd.concat(fixes).to_parquet(C.CACHE / f"fixes_{C.DATE}.parquet")

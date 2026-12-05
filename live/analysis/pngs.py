@@ -12,7 +12,7 @@ Step 8 — Polish PNG set for sharing (no claude.ai login needed). Reads the out
   09_przystanki_przed_skrzyzowaniem.png  near-side stops: dwell vs comparison stops, signal wait hidden in it (near_side.py)
 
 Colour ramp for graded values: yellow -> orange -> pink -> red -> burgundy ("red = worse"), similar to CARTO SunsetDark / cmocean matter.
-Output: _output/png/   Usage: py -3.11 live/analysis/pngs.py
+Output: _output/png/tram/   Usage: py -3.11 live/analysis/pngs.py
 """
 
 import json
@@ -31,19 +31,22 @@ from matplotlib.patches import Polygon, FancyBboxPatch, Rectangle
 
 import ta_config as C
 
-OUT = C.OUT / "png"
+OUT = C.PNG                     # _output/png/tram (or png/bus with TA_MODE=bus)
 RAMP = LinearSegmentedColormap.from_list("ylpkrd", ["#fff1a8", "#ffd166", "#ffa06b", "#f9718f", "#e63e6d", "#b5174b", "#6e0a2e"])
 BG, INK, INK2, MUTED, RULE, NET, ROAD, WATER = "#f6f5f3", "#16181c", "#43474f", "#878b93", "#dedfdc", "#c9cbc8", "#e3e3e0", "#d7e3ec"
 GREY_NB, GREY_ED = "#cfd0cd", "#9a9c98"     # fig 09: estimated normal dwell (neighbouring post / similar stops)
 C_MOVE, C_PLAT, C_LOST = "#cfd1d4", "#3aa08c", "#e63e6d"
+C_LANE = "#2f6fdb"              # existing bus lanes (bus charts)
 HEAD = ["Montserrat", "Segoe UI Symbol"]
 BODY = ["Inter 18pt", "Segoe UI", "Segoe UI Symbol"]
 plt.rcParams.update({"font.family": BODY, "text.color": INK, "axes.labelcolor": INK2, "xtick.color": INK2, "ytick.color": INK2,
                      "axes.edgecolor": RULE, "figure.facecolor": BG, "axes.facecolor": BG, "savefig.facecolor": BG})
 PL = {"N": "pn.", "NE": "pn.-wsch.", "E": "wsch.", "SE": "pd.-wsch.", "S": "pd.", "SW": "pd.-zach.", "W": "zach.", "NW": "pn.-zach."}
 ARW = {"N": "↑", "NE": "↗", "E": "→", "SE": "↘", "S": "↓", "SW": "↙", "W": "←", "NW": "↖"}
-FOOT = ("Dane: GPS tramwajów ZTM, rozkład GTFS (mkuran.pl), OpenStreetMap · wtorek 24.11.2026\n"
-        "Godziny pasażerów = szacunek (napełnienie 50% miejsc w szczycie, 25% poza nim)")
+BUS = C.MODE == "bus"
+FOOT = (f"Dane: GPS {'autobusów' if BUS else 'tramwajów'} ZTM, rozkład GTFS (mkuran.pl), OpenStreetMap · wtorek 24.11.2026\n"
+        "Godziny pasażerów = szacunek (napełnienie 50% miejsc w szczycie, 25% poza nim"
+        + ("; pojemność wg typu autobusu z rozkładu)" if BUS else ")"))
 DAYS = 250                      # working days per year, for the yearly figure
 # display names for junctions people know by another name (headers, file names, lists)
 NAMES = {
@@ -455,7 +458,10 @@ def fig_corr_rank(CF):
     fig = plt.figure(figsize=(8, 10))
     f, s = CF.iloc[0], CF.iloc[-1]
     header(fig, f"{f.street} {f.kmh:.0f} km/h,\n{s.street} {s.kmh:.0f} km/h",
-           "Średnia prędkość tramwaju na ulicy (z postojami). Czerwone = stanie poza\nprzystankiem: światła i korki — to da się odzyskać priorytetem.")
+           ("Średnia prędkość autobusu na ulicy (z postojami). Czerwone = stanie poza\nprzystankiem: światła i korki — "
+            "to odzyskują buspas i priorytet." if BUS else
+            "Średnia prędkość tramwaju na ulicy (z postojami). Czerwone = stanie poza\nprzystankiem: światła i korki — "
+            "to da się odzyskać priorytetem."))
     ax = fig.add_axes([0.30, 0.06, 0.56, 0.70])
     y = np.arange(len(CF))[::-1]
     left = np.zeros(len(CF))
@@ -499,7 +505,7 @@ def speed_col(v):
 
 def fig_strips(CF):
     fig = plt.figure(figsize=(8, 10))
-    header(fig, "Kilometr po kilometrze:\ngdzie tramwaj zwalnia",
+    header(fig, f"Kilometr po kilometrze:\ngdzie {'autobus' if BUS else 'tramwaj'} zwalnia",
            "Każda ulica od strony centrum (0 km). Górny pasek: jazda od centrum, dolny: do centrum.\n"
            "Prędkość z postojami, uśredniona na 250 m.")
     ax = fig.add_axes([0.27, 0.06, 0.70, 0.70])
@@ -529,17 +535,17 @@ def fig_strips(CF):
     save(fig, "05_pasma_predkosci.png")
 
 
-def fig_hours(c):
+def fig_hours(c, grid_key="grid", fname=None, sub=None):
     ks = [k for k in ("out", "in") if k in c["dirs"]]
     fig = plt.figure(figsize=(8, 10))
     d0 = c["dirs"][ks[0]]
     header(fig, f"{c['street']}: prędkość\ngodzina po godzinie",
-           "Każda kratka to 100 m torów w jednej godzinie. Pionowe pasy = miejsca wolne przez cały dzień\n"
-           "(światła, przystanki), plamy w szczycie = korki.")
+           sub or "Każda kratka to 100 m torów w jednej godzinie. Pionowe pasy = miejsca wolne przez cały dzień\n"
+                  "(światła, przystanki), plamy w szczycie = korki.")
     for bi, k in enumerate(ks):
         d = c["dirs"][k]
-        ax = fig.add_axes([0.14, 0.50 - bi * 0.36, 0.82, 0.22])
-        g = np.array([[np.nan if v is None else v for v in row] for row in d["grid"]], float)
+        ax = fig.add_axes([0.14, (0.515 if BUS else 0.50) - bi * 0.36, 0.82, 0.22])
+        g = np.array([[np.nan if v is None else v for v in row] for row in d[grid_key]], float)
         nb = g.shape[1]
         ax.imshow(np.where(np.isnan(g), np.nan, 1 - SPEED_NORM(np.clip(g, 6, 32))), cmap=RAMP, vmin=0, vmax=1, aspect="auto",
                   extent=[0, nb / 10, d["hours"][-1] + 1, d["hours"][0]], interpolation="nearest")
@@ -550,18 +556,28 @@ def fig_hours(c):
         for sp in ax.spines.values():
             sp.set_visible(False)
         lab = f"od centrum (na {PL[c['out_compass']]})" if k == "out" else "do centrum"
-        ax.set_title(f"{lab} · {d['avg_kmh']:.1f} km/h · linie {' '.join(d['lines'])}", fontsize=10.5, fontweight=700, loc="left", color=INK, pad=6)
+        ln = d["lines"] if len(d["lines"]) <= 12 else d["lines"][:11] + [f"+{len(d['lines']) - 11}"]   # buses: many lines
+        ax.set_title(f"{lab} · {d['avg_kmh']:.1f} km/h · linie {' '.join(ln)}", fontsize=10.5, fontweight=700, loc="left", color=INK, pad=6)
         last = -9
+        y0 = d["hours"][-1] + 1
+        if "lane" in d:                         # buses: existing bus lane (OSM) as a blue band right under the grid
+            for b, v in enumerate(d["lane"]):
+                if v >= 0.5:
+                    ax.add_patch(Rectangle((b / 10, y0 + 0.15), 0.1, 0.5, color=C_LANE, lw=0, clip_on=False))
+            y0 += 0.8
         for n, s in d["stops"]:
             x = s / 1000
-            ax.plot([x, x], [d["hours"][-1] + 1, d["hours"][-1] + 1.4], color=INK2, lw=0.7, clip_on=False)
+            ax.plot([x, x], [y0, y0 + 0.4], color=INK2, lw=0.7, clip_on=False)
             if x - last > 0.12:
-                ax.text(x, d["hours"][-1] + 1.8, n, rotation=55, fontsize=7.4, ha="right", va="top", color=INK2, rotation_mode="anchor")
+                ax.text(x, y0 + 0.8, n, rotation=55, fontsize=7.4, ha="right", va="top", color=INK2, rotation_mode="anchor")
                 last = x
         ax.set_ylim(d["hours"][-1] + 1, d["hours"][0]); ax.set_xlim(0, nb / 10)
     colorbar(fig, [0.06, 0.79, 0.32, 0.010], SPEED_NORM, "Prędkość, km/h", [6, 12, 18, 24, 32], reverse=True)
+    if any("lane" in c["dirs"][k] for k in ks):
+        fig.patches.append(Rectangle((0.45, 0.7965), 0.035, 0.008, color=C_LANE, transform=fig.transFigure, figure=fig))
+        fig.text(0.495, 0.8005, "istniejący buspas (OSM), pasek pod siatką", fontsize=9.5, color=INK2, va="center")
     footer(fig)
-    save(fig, f"06_godziny_{slug(c['street'])}.png")
+    save(fig, fname or f"06_godziny_{slug(c['street'])}.png")
 
 
 def fig_peak_map(D, water):
