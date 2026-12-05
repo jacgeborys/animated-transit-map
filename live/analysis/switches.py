@@ -8,6 +8,9 @@ Sources, merged:
   * tagged  - OSM nodes railway=switch / railway=railway_crossing on railway=tram ways (fetch_switches.py -> _cache/switches.json)
   * geometry - points where the OSM tram tracks (osm_basemap/warsaw/railways.gpkg) branch or cross but no tagged node lies
                within 15 m (OSM tagging is ~77 % complete).
+Tagged railway_crossing nodes are kept only where tracks really cross: >= 4 tram-track arms at the node (counted from the
+tram ways' node lists in switches.json). 10 of 237 had only 2 arms = a crosswalk on a plain track tagged by mistake.
+(Checked once against the 24.11 Poland extract: none of the kept ones lies on a footway / crosswalk way.)
 A switch is assigned to a shape when it lies within SW_SNAP_M of it AND no more than 1 m farther than from the nearest
 tram shape (GTFS shapes run 1-2 m off the OSM track; the parallel track of the other direction is ~3.5 m away).
 
@@ -55,7 +58,13 @@ def _geometric(tagged):
 
 def load_switches():
     """DataFrame x, y (EPSG:2180), kind ('switch' | 'railway_crossing'), src ('tagged' | 'geometry'), osm_id."""
-    d = json.loads((C.CACHE / "switches.json").read_text(encoding="utf-8"))["elements"]
+    el = json.loads((C.CACHE / "switches.json").read_text(encoding="utf-8"))["elements"]
+    deg = {}
+    for w in (e for e in el if e["type"] == "way"):
+        n = w["nodes"]
+        for i, x in enumerate(n):
+            deg[x] = deg.get(x, 0) + (2 if 0 < i < len(n) - 1 or n[0] == n[-1] else 1)
+    d = [e for e in el if e["type"] == "node" and (e["tags"]["railway"] != "railway_crossing" or deg.get(e["id"], 0) >= 4)]
     p = gpd.GeoSeries(gpd.points_from_xy([e["lon"] for e in d], [e["lat"] for e in d]), crs=4326).to_crs(C.CRS)
     tagged = pd.DataFrame({"x": p.x.round(1), "y": p.y.round(1), "kind": [e["tags"]["railway"] for e in d],
                            "src": "tagged", "osm_id": [e["id"] for e in d]})
@@ -90,8 +99,8 @@ def main():
     SW["on_route"] = shapely.distance(pts, shapely.union_all([geoms[s] for s in sids])) <= SW_SNAP_M
     print(SW.groupby(["src", "kind"]).on_route.agg(["size", "sum"]))
     ll = gpd.GeoSeries(pts, crs=C.CRS).to_crs(4326)
-    feats = [[round(a, 6), round(b, 6), k == "railway_crossing", s == "tagged", bool(o)]
-             for a, b, k, s, o in zip(ll.y, ll.x, SW.kind, SW.src, SW.on_route)]
+    feats = [[round(a, 6), round(b, 6), k == "railway_crossing", s == "tagged", bool(o), int(i) if pd.notna(i) else 0]
+             for a, b, k, s, o, i in zip(ll.y, ll.x, SW.kind, SW.src, SW.on_route, SW.osm_id)]
     html = TEMPLATE.replace("__F__", json.dumps(feats)).replace("__DATE__", f"{C.DATE[6:]}.{C.DATE[4:6]}.{C.DATE[:4]}")
     out = C.OUT / f"switches_map_{C.DATE}.html"
     out.write_text(html, encoding="utf-8")
@@ -114,8 +123,8 @@ box-shadow:0 1px 6px rgba(0,0,0,.2);max-width:290px}.panel h1{font-size:15px;mar
 Na trasach liczone jako limit 15 km/h od 3 m przed do 30 m za punktem.</div></div>
 <script>const F=__F__;const map=L.map('map',{preferCanvas:true}).setView([52.2297,21.0122],13);
 const BG={'Mapa (Esri)':L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'&copy; Esri, OpenStreetMap'}),'Szara (Esri)':L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}',{maxZoom:16,attribution:'&copy; Esri'}),'Satelita (Esri)':L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'&copy; Esri'}),'OpenStreetMap':L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap'})};BG['Mapa (Esri)'].addTo(map);L.control.layers(BG,null,{position:'bottomleft'}).addTo(map);
-for(const [a,b,x,t,o] of F)L.circleMarker([a,b],{radius:5,color:'#16181c',weight:1.3,dashArray:t?null:'2 2',
- fillColor:x?'#f0a500':'#2f6fd0',fillOpacity:o?.95:.25,opacity:o?1:.3}).bindPopup((x?'krzyżak':'rozjazd')+(t?' (tag OSM)':' (z geometrii)')).addTo(map);
+for(const [a,b,x,t,o,id] of F)L.circleMarker([a,b],{radius:5,color:'#16181c',weight:1.3,dashArray:t?null:'2 2',
+ fillColor:x?'#f0a500':'#2f6fd0',fillOpacity:o?.95:.25,opacity:o?1:.3}).bindPopup((x?'krzyżak':'rozjazd')+(t?' · <a target=_blank href="https://www.openstreetmap.org/node/'+id+'">węzeł OSM '+id+'</a>':' (z geometrii torów, brak tagu)')).addTo(map);
 </script></body></html>"""
 
 
