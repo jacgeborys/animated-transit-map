@@ -135,7 +135,7 @@ Yearly figures = day × 250 working days (assumption, like the load factor).
   (`fetch_switches.py` → `_cache/switches.json`, 1,027 nodes) + branch/crossing points of the OSM tram tracks in
   `D:\QGIS\osm_basemap\warsawailways.gpkg` with no tagged node within 15 m (OSM tagging covers only ~77 %; every such point has
   ≥ 3 track arms within 12 m, i.e. real). Assigned to a shape within 4 m and ≤ 1 m farther than the nearest shape (other
-  direction's track is ~3.5 m away). On routes: 358 tagged switches, 218 crossings, 197 untagged switches. Check them on
+  direction's track is ~3.5 m away). On routes: 358 tagged switches, 209 crossings, 197 untagged switches. Tagged crossings need ≥ 4 tram-track arms at the node (10 crosswalks mis-tagged as railway_crossing dropped). Check them on
   `py -3.11 switches.py` → `_output/switches_map_<date>.html`. Real moving speed in the zones: median 17.6 km/h vs 32 elsewhere
   (10 s GPS blends the 33 m zone with its surroundings) — consistent with the limit.
 - **Real run**: every GPS interval's time spread over the bins it covers, pooled over all trips of the shape → per bin and tram:
