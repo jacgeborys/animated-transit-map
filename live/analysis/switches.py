@@ -13,6 +13,10 @@ tram ways' node lists in switches.json). 10 of 237 had only 2 arms = a crosswalk
 (Checked once against the 24.11 Poland extract: none of the kept ones lies on a footway / crosswalk way.)
 A switch is assigned to a shape when it lies within SW_SNAP_M of it AND no more than 1 m farther than from the nearest
 tram shape (GTFS shapes run 1-2 m off the OSM track; the parallel track of the other direction is ~3.5 m away).
+Direction: some GTFS shapes use ONE line for both directions (e.g. Grójecka: 0.0 m apart), so distance cannot tell the
+tracks apart. Then the OSM tracks decide: trams run on the right, so if the paired parallel track lies 2.8-4.3 m to the
+LEFT of the switch (seen in the direction of travel), the switch is on this direction's track; if it lies to the RIGHT,
+it is on the opposite track and dropped. Both / neither side (junctions, single track) -> kept.
 
 Usage: py -3.11 live/analysis/switches.py     -> _output/switches_map_<date>.html (validation map)
 """
@@ -80,6 +84,32 @@ def load_switches():
     return SW
 
 
+_TRK = None
+
+
+def _tracks():
+    global _TRK
+    if _TRK is None:
+        r = gpd.read_file(TRACKS)
+        _TRK = shapely.union_all(r[r.railway == "tram"].to_crs(C.CRS).geometry.values)
+        shapely.prepare(_TRK)
+    return _TRK
+
+
+def _own_track(L, m, p):
+    """False if the switch p (at m along L) sits on the opposite-direction track (paired track found to its right only)."""
+    a, b = shapely.line_interpolate_point(L, max(m - 3, 0)), shapely.line_interpolate_point(L, min(m + 3, L.length))
+    dx, dy = b.x - a.x, b.y - a.y
+    n = np.hypot(dx, dy)
+    if n == 0:
+        return True
+    lx, ly = -dy / n, dx / n                                   # unit normal to the left of travel
+    off = np.array([2.8, 3.3, 3.8, 4.3])
+    probe = lambda sgn: bool((shapely.distance(shapely.points(p.x + sgn * off * lx, p.y + sgn * off * ly), _tracks()) < 0.7).any())
+    left, right = probe(1), probe(-1)
+    return not (right and not left)
+
+
 def switch_positions(SW, geoms, shape_ids):
     """{shape_id: (sorted m along the shape, kinds)} for switches the trams of that shape actually pass."""
     pts = shapely.points(SW.x, SW.y)
@@ -92,6 +122,8 @@ def switch_positions(SW, geoms, shape_ids):
         idx = tree.query(L, predicate="dwithin", distance=SW_SNAP_M)
         idx = idx[shapely.distance(pts[idx], L) <= dmin[idx] + 1.0]
         m = shapely.line_locate_point(L, pts[idx])
+        own = np.array([_own_track(L, mm, pp) for mm, pp in zip(m, pts[idx])], bool)
+        idx, m = idx[own], m[own]
         o = np.argsort(m)
         out[sid] = (m[o], SW.kind.to_numpy()[idx][o])
     return out

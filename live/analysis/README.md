@@ -157,6 +157,14 @@ ailways.gpkg` with no tagged node within 15 m (OSM tagging covers only ~77 %; ev
   "czeka N s" labels = track standing + platform red, merged within 150 m. Bottom panel = **stop-to-stop bars** (section =
   just after one stop → just after the next, incl. its dwell): normal dwell (grey) + braking/pulling away + waiting for green +
   slow running, "+N s" = avoidable loss. (Replaced the cumulative area chart, which hid where the time went.)
+  All figures are means per tram (trams that got a green count as 0). Termini excluded in the profiles: first/last
+  `TERMINUS_M`, extended to 250 m past the last platform with the start terminus name (2-platform loops such as Banacha)
+  and from 150 m before the first platform with the end terminus name. Labels use a halo, no boxes.
+  Sections also include Goworka ↔ Miasteczko Wilanów (line 16; 14 shares it) as a "good route" reference: 19:03 vs 13:10 ideal,
+  2:40 of it waiting for green (Sobieskiego 41 s).
+- **Switch direction**: some GTFS shapes are one line for both directions (Grójecka: 0.0 m apart), so `switches._own_track()`
+  checks on which side the paired parallel OSM track lies (right-hand running): track on the left = this direction's switch,
+  on the right = opposite track, dropped. E.g. the Pl. Narutowicza – Wawelska switch now counts northbound only.
 
 Findings 24.11.2026: slow running outside stop zones ≈ 295 tram-h/day (425 before the switch limit; the difference sat in
 junction throats), vs standing at lights/queues 415 h. Top of the ranking unchanged: Dywizjonu 303, Al. Jerozolimskie overpass,

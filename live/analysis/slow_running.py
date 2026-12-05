@@ -38,6 +38,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.collections import LineCollection
 from matplotlib.colors import Normalize
+import matplotlib.patheffects as pe
 
 import ta_config as C
 import ta_common as T
@@ -59,6 +60,8 @@ SECTIONS = [
     ("Al. Solidarności i Targowa", "26", "Kijowska", "Okopowa"),
     ("Grójecka", "7", "Pl. Zawiszy", "Banacha"),
     ("Grójecka", "7", "Banacha", "Pl. Zawiszy"),
+    ("Trasa do Wilanowa (linie 14, 16)", "16", "Goworka", "Miasteczko Wilanów"),     # example of a good route
+    ("Trasa do Wilanowa (linie 14, 16)", "16", "Miasteczko Wilanów", "Goworka"),
 ]
 AUTO_PROFILES = 4             # + profiles around the worst slow stretches (busiest line, +-1.2 km)
 C_DWELL, C_STOPZ, C_SIG, C_SLOW, C_IDEAL = "#cfd1d4", "#ffd166", "#6e0a2e", "#e63e6d", "#3aa08c"
@@ -358,6 +361,15 @@ def fig_profile(R, iv, obs, st, title, line, a, b, fname):
     sid, lo, hi, stops = pk
     g = R[(R.shape_id == sid) & (R.b * BIN >= lo) & (R.b * BIN < hi)].sort_values("b").reset_index(drop=True)
     g = g.fillna({"t_plat_run": 0, "t_line_run": 0, "slow_s": 0, "stopz_s": 0})
+    # termini: layover / holding, not delay -> no dwell, waiting or losses there. Zone = first / last TERMINUS_M of the
+    # route, extended to 250 m past the last platform carrying the start terminus name (loops with 2 platforms, e.g.
+    # Banacha: trams hold at the loop exit) and from 150 m before the first platform with the end terminus name.
+    cb = (g.b * BIN + BIN / 2).to_numpy()
+    nm = stops.stop_name.to_numpy()
+    t0 = stops.m.to_numpy()[nm == nm[0]].max() + 250
+    t1 = stops.m.to_numpy()[nm == nm[-1]].min() - 150
+    term = g.terminus.fillna(False).astype(bool).to_numpy() | (cb < t0) | (cb > t1)
+    g.loc[term, ["t_plat_run", "t_line_run", "slow_s", "stopz_s"]] = 0.0
     g["t_move_run"] = g.t_move_run.fillna(g.t_ideal)
     x = (g.b * BIN + BIN / 2 - lo) / 1000
     real_t = g.t_move_run + g.t_plat_run + g.t_line_run
@@ -386,7 +398,7 @@ def fig_profile(R, iv, obs, st, title, line, a, b, fname):
     fig.text(0.07, 0.972, title, fontsize=22, fontweight=800, family=P.HEAD, va="top", color=P.INK)
     fig.text(0.07, 0.918, f"{a} → {b}", fontsize=15, fontweight=700, family=P.HEAD, va="top", color=P.INK2)
     fig.text(0.07, 0.882, f"Linia {line} (kier. {hd}) · {len(runs)} przejazdów, wtorek 24.11.2026 · średni przejazd "
-             f"{fmt_mmss(real_t.sum())}, wzorcowy {fmt_mmss(g.t_ideal.sum())} (staje tylko na przystankach)",
+             f"{fmt_mmss(real_t.sum())}, wzorcowy {fmt_mmss(g.t_ideal.sum())}",
              fontsize=10.5, color=P.INK2, va="top")
     ax = fig.add_axes([0.07, 0.43, 0.88, 0.33])
     for xs, v in run_curves(iv[iv.trip_id.isin(runs.trip_id)], lo, hi)[::4]:
@@ -396,8 +408,13 @@ def fig_profile(R, iv, obs, st, title, line, a, b, fname):
     ax.plot(x, v_real, color=P.INK, lw=2.2, zorder=5, label="średni przejazd (z postojami)")
     ax.fill_between(x, v_move, g.v_ideal, where=(g.slow_s > 0.05) & (v_move < g.v_ideal), color=C_SLOW, alpha=.18, lw=0, zorder=3)
     ymax = 70
-    for r in stops[(stops.m >= lo - 1) & (stops.m <= hi + 1)].drop_duplicates("stop_name").itertuples():
+    lab = stops[(stops.m >= lo - 1) & (stops.m <= hi + 1)].drop_duplicates("stop_name").reset_index(drop=True)
+    span = (hi - lo) / 1000
+    for i, r in enumerate(lab.itertuples()):
         xs = (r.m - lo) / 1000
+        if i < len(lab) - 1 and (lab.m.iat[-1] - r.m) / 1000 < 0.06 * span and i > 0:
+            ax.axvline(xs, color=P.RULE, lw=0.8, zorder=1)      # too close to the end label -> line only
+            continue
         ax.axvline(xs, color=P.RULE, lw=0.8, zorder=1)
         end = xs > 0.93 * (hi - lo) / 1000
         ax.text(xs, ymax + 1, r.stop_name, rotation=35, fontsize=7.5, color=P.INK2, ha="right" if end else "left", va="bottom",
@@ -407,7 +424,7 @@ def fig_profile(R, iv, obs, st, title, line, a, b, fname):
         xc = (x[s0] + x[s1]) / 2
         ax.annotate(f"−{lost:.0f} s", (xc, (v_move[k] + g.v_ideal.iat[k]) / 2), xytext=(xc, 56), fontsize=9.5, fontweight=700,
                     color=C_SLOW, ha="center", va="bottom", arrowprops=dict(arrowstyle="-", color=C_SLOW, lw=0.7), zorder=6,
-                    bbox=dict(boxstyle="round,pad=0.15", fc=P.BG, ec="none"))
+                    path_effects=[pe.withStroke(linewidth=3.5, foreground=P.BG)])
     # switch / crossing zones: 15 km/h hard limit
     zz = g.sw_zone.fillna(False).to_numpy(bool)
     for k in np.split(np.arange(len(zz)), np.flatnonzero(np.diff(zz.astype(int)) != 0) + 1):
@@ -437,7 +454,7 @@ def fig_profile(R, iv, obs, st, title, line, a, b, fname):
         last = xc
         ax.annotate(f"czeka {w:.0f} s", (xc, 7), xytext=(xc, 18 + 8 * lvl), fontsize=8.5, fontweight=700, color=C_SIG, ha="center",
                     va="bottom", arrowprops=dict(arrowstyle="-|>", color=C_SIG, lw=0.8, mutation_scale=7), zorder=7,
-                    bbox=dict(boxstyle="round,pad=0.15", fc=P.BG, ec="none"))
+                    path_effects=[pe.withStroke(linewidth=3.5, foreground=P.BG)])
     ax.set_ylim(0, ymax); ax.set_xlim(0, x.iat[-1])
     ax.set_ylabel("km/h"); ax.grid(axis="y", color=P.RULE, lw=0.6)
     ax.tick_params(labelbottom=False)
@@ -452,7 +469,7 @@ def fig_profile(R, iv, obs, st, title, line, a, b, fname):
     l_ += [f"limit {SW_KMH} km/h ({SW_BEFORE_M} m przed – {SW_AFTER_M} m za)", "rozjazd", "krzyżak", "czeka: na czerwonym (tor + przystanek)"]
     ax.legend(h_, l_, loc="upper left", fontsize=8, frameon=False, ncol=4, bbox_to_anchor=(0, -0.01))
     # time lost vs ideal, stop to stop: a section = from just after one stop to just after the next (incl. its dwell)
-    ax2 = fig.add_axes([0.07, 0.15, 0.88, 0.21])
+    ax2 = fig.add_axes([0.07, 0.165, 0.88, 0.20])
     edges = np.r_[lo, stop_m[1:-1] + 60, hi + 1]
     sec = np.clip(np.searchsorted(edges, c, side="right") - 1, 0, len(edges) - 2)
     cols = {"dwell": dwell_ok, "stopz": g.stopz_s.to_numpy(float), "sig": g.t_line_run.to_numpy(float) + wait_pl,
@@ -480,7 +497,8 @@ def fig_profile(R, iv, obs, st, title, line, a, b, fname):
     ax2.legend(loc="upper left", fontsize=8, frameon=False, ncol=2, bbox_to_anchor=(0, 1.08))
     fig.text(0.07, 0.012, "Szare linie: pojedyncze przejazdy (co czwarty). Czarna linia liczy też postoje (prędkość = odcinek / cały czas na nim), "
              "a „czeka” podaje czas na czerwonym.\nDolny wykres: o ile dłużej niż wzorzec jedzie średni tramwaj od przystanku do "
-             "przystanku (pasek = odcinek + postój na jego końcu; „+N s” = strata bez zwykłego postoju).\n" + P.FOOT.split("\n")[0], fontsize=7.4, color=P.MUTED, va="bottom",
+             "przystanku (pasek = odcinek + postój na jego końcu; „+N s” = strata bez zwykłego postoju).\nWszystkie czasy to średnie na tramwaj (także te, które "
+             "trafiły na zielone). Pętle i postój na nich pominięte; wzorzec staje tylko na przystankach.\n" + P.FOOT.split("\n")[0], fontsize=7.4, color=P.MUTED, va="bottom",
              linespacing=1.4)
     P.save(fig, fname)
 
