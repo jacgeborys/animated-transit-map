@@ -338,6 +338,18 @@ def stretches_along(g, thr=0.12, col="slow_s", min_len=5):
     return sorted(res, key=lambda r: -r[2])
 
 
+_NS = None
+
+
+def nearside_baseline():
+    """{stop_id: normal dwell (baseline median, s)} for near-side posts (near_side.py output)."""
+    global _NS
+    if _NS is None:
+        f = C.OUT / f"nearside_{C.DATE}.csv"
+        _NS = (pd.read_csv(f, dtype={"stop_id": str}).groupby("stop_id").b_p50.mean().to_dict() if f.exists() else {})
+    return _NS
+
+
 def fig_profile(R, iv, obs, st, title, line, a, b, fname):
     pk = pick_shape(R, obs, st, line, a, b)
     if pk is None:
@@ -354,6 +366,22 @@ def fig_profile(R, iv, obs, st, title, line, a, b, fname):
     v_move = 5 * BIN / sm(g.t_move_run) * 3.6
     runs = obs[obs.shape_id == sid]
     hd = runs.trip_headsign.mode().iat[0]
+    # platform dwell at near-side stops: the part above a normal stop there is waiting for green -> counted as lights
+    sp = stops[(stops.m >= lo - 1) & (stops.m <= hi + 1)].sort_values("m")
+    stop_m, stop_ids = sp.m.to_numpy(), sp.stop_id.astype(str).to_numpy()
+    c = (g.b * BIN + BIN / 2).to_numpy()
+    dwell_ok = g.t_plat_run.to_numpy(float).copy()
+    wait_pl = np.zeros(len(g))
+    plat_waits = []
+    for m, sid_ in zip(stop_m, stop_ids):
+        if sid_ in nearside_baseline():
+            k = np.flatnonzero(np.abs(c - m) <= 60)
+            d = dwell_ok[k].sum()
+            w = max(d - nearside_baseline()[sid_], 0)
+            if d > 0 and w > 0:
+                wait_pl[k] = dwell_ok[k] * w / d
+                dwell_ok[k] -= wait_pl[k]
+                plat_waits.append((m, w))
     fig = plt.figure(figsize=(10, 8))
     fig.text(0.07, 0.972, title, fontsize=22, fontweight=800, family=P.HEAD, va="top", color=P.INK)
     fig.text(0.07, 0.918, f"{a} → {b}", fontsize=15, fontweight=700, family=P.HEAD, va="top", color=P.INK2)
@@ -388,12 +416,23 @@ def fig_profile(R, iv, obs, st, title, line, a, b, fname):
     for kind, mk, col in (("s", "^", C_SW), ("x", "X", C_X)):
         q = g.sw_node == kind
         ax.plot(x[q], np.full(q.sum(), 2.2), ls="none", marker=mk, ms=5.5, mfc=col, mec=P.INK, mew=0.5, zorder=6)
-    # standing at lights / in queues (time, not visible as distance): label where it piles up
-    for s0, s1, st_s in stretches_along(g, 0.12, "t_line_run", 1)[:7]:
-        if st_s < 3:
+    # waiting at lights (time, not visible as distance): standing on the track + red time at near-side platforms,
+    # merged when < 150 m apart, labelled where it piles up
+    ev = [(c[s0 + int(np.argmax(g.t_line_run.to_numpy()[s0:s1 + 1]))], st_s)
+          for s0, s1, st_s in stretches_along(g, 0.12, "t_line_run", 1)] + plat_waits
+    ev.sort()
+    merged = []
+    for m, w in ev:
+        if merged and m - merged[-1][2] < 150:
+            pm, pw, _ = merged[-1]
+            merged[-1] = (pm if pw >= w else m, pw + w, m)
+        else:
+            merged.append((m, w, m))
+    for m, w, _ in merged:
+        if w < 3:
             continue
-        xc = x.iat[s0 + int(np.argmax(g.t_line_run.to_numpy()[s0:s1 + 1]))]
-        ax.annotate(f"stoi {st_s:.0f} s", (xc, 7), xytext=(xc, 18), fontsize=8.5, fontweight=700, color=C_SIG, ha="center",
+        xc = (m - lo) / 1000
+        ax.annotate(f"czeka {w:.0f} s", (xc, 7), xytext=(xc, 18), fontsize=8.5, fontweight=700, color=C_SIG, ha="center",
                     va="bottom", arrowprops=dict(arrowstyle="-|>", color=C_SIG, lw=0.8, mutation_scale=7), zorder=7,
                     bbox=dict(boxstyle="round,pad=0.15", fc=P.BG, ec="none"))
     ax.set_ylim(0, ymax); ax.set_xlim(0, x.iat[-1])
@@ -407,28 +446,38 @@ def fig_profile(R, iv, obs, st, title, line, a, b, fname):
     h_ += [Patch(color=C_SW, alpha=.25, lw=0), Line2D([], [], ls="none", marker="^", ms=5.5, mfc=C_SW, mec=P.INK, mew=.5),
            Line2D([], [], ls="none", marker="X", ms=5.5, mfc=C_X, mec=P.INK, mew=.5),
            Line2D([], [], ls="none", marker="$\\downarrow$", ms=7, color=C_SIG)]
-    l_ += [f"limit {SW_KMH} km/h ({SW_BEFORE_M} m przed – {SW_AFTER_M} m za)", "rozjazd", "krzyżak", "stoi: czas postoju na światłach / w korku"]
+    l_ += [f"limit {SW_KMH} km/h ({SW_BEFORE_M} m przed – {SW_AFTER_M} m za)", "rozjazd", "krzyżak", "czeka: na czerwonym (tor + przystanek)"]
     ax.legend(h_, l_, loc="upper left", fontsize=8, frameon=False, ncol=4, bbox_to_anchor=(0, -0.01))
-    # cumulative time lost vs ideal
+    # time lost vs ideal, stop to stop: a section = from just after one stop to just after the next (incl. its dwell)
     ax2 = fig.add_axes([0.07, 0.15, 0.88, 0.21])
-    parts = [("postoje na przystankach", g.t_plat_run, C_DWELL), ("hamowanie i ruszanie przy przystankach", g.stopz_s, C_STOPZ),
-             ("światła i korki (stanie)", g.t_line_run, C_SIG), ("wolna jazda", g.slow_s, C_SLOW)]
-    base = np.zeros(len(g))
-    for lab, v, col in parts:
-        cum = np.cumsum(np.asarray(v, float))
-        cum = np.maximum.accumulate(np.maximum(cum, 0))       # drawn non-decreasing (GPS noise / faster than the ideal)
-        ax2.fill_between(x, base, base + cum, color=col, lw=0, label=f"{lab}: {fmt_mmss(max(cum[-1], 0))}")
-        base = base + cum
-    ax2.set_xlim(0, x.iat[-1]); ax2.set_ylim(0, max(base.max() * 1.08, 30))
-    ax2.yaxis.set_major_formatter(plt.FuncFormatter(lambda v, _: fmt_mmss(v)))
-    ax2.set_ylabel("strata vs wzorzec (min:s)"); ax2.set_xlabel("km od przystanku " + a)
-    ax2.grid(axis="y", color=P.RULE, lw=0.6)
+    edges = np.r_[lo, stop_m[1:-1] + 60, hi + 1]
+    sec = np.clip(np.searchsorted(edges, c, side="right") - 1, 0, len(edges) - 2)
+    cols = {"dwell": dwell_ok, "stopz": g.stopz_s.to_numpy(float), "sig": g.t_line_run.to_numpy(float) + wait_pl,
+            "slow": g.slow_s.to_numpy(float)}
+    T_ = pd.DataFrame({k: np.bincount(sec, v, len(edges) - 1) for k, v in cols.items()}).clip(lower=0)
+    parts = [("dwell", "zwykły postój na przystanku", C_DWELL), ("stopz", "hamowanie i ruszanie", C_STOPZ),
+             ("sig", "czekanie na zielone (tor + przystanek)", C_SIG), ("slow", "wolna jazda", C_SLOW)]
+    x0, x1 = (edges[:-1] - lo) / 1000, (edges[1:] - lo) / 1000
+    gap = 0.012 * (x1[-1] - x0[0])
+    base = np.zeros(len(T_))
+    for k, lab, col in parts:
+        ax2.bar(x0 + gap / 2, T_[k], width=(x1 - x0) - gap, bottom=base, align="edge", color=col, lw=0,
+                label=f"{lab}: {fmt_mmss(T_[k].sum())}")
+        base += T_[k].to_numpy()
+    lost = T_[["stopz", "sig", "slow"]].sum(axis=1).to_numpy()
+    for xa, xb, h, l_ in zip(x0, x1, base, lost):
+        if l_ >= 3:
+            ax2.text((xa + xb) / 2, h + base.max() * 0.03, f"+{l_:.0f} s", ha="center", va="bottom", fontsize=8.5,
+                     fontweight=700, color=P.INK)
+    ax2.set_xlim(0, x.iat[-1]); ax2.set_ylim(0, max(base.max() * 1.25, 20))
+    ax2.set_ylabel("s na tramwaj vs wzorzec"); ax2.set_xlabel("km od przystanku " + a)
+    ax2.grid(axis="y", color=P.RULE, lw=0.6); ax2.set_axisbelow(True)
     for s_ in ("top", "right"):
         ax2.spines[s_].set_visible(False)
-    ax2.legend(loc="upper left", fontsize=8, frameon=False)
+    ax2.legend(loc="upper left", fontsize=8, frameon=False, ncol=2, bbox_to_anchor=(0, 1.08))
     fig.text(0.07, 0.012, "Szare linie: pojedyncze przejazdy (co czwarty). Czarna linia liczy też postoje (prędkość = odcinek / cały czas na nim), "
-             "a etykiety „stoi” podają ich czas.\nDolny wykres: ile średni tramwaj traci względem wzorca, narastająco — "
-             "stromy przyrost = tu ucieka czas (także na światłach).\n" + P.FOOT.split("\n")[0], fontsize=7.4, color=P.MUTED, va="bottom",
+             "a „czeka” podaje czas na czerwonym.\nDolny wykres: o ile dłużej niż wzorzec jedzie średni tramwaj od przystanku do "
+             "przystanku (pasek = odcinek + postój na jego końcu; „+N s” = strata bez zwykłego postoju).\n" + P.FOOT.split("\n")[0], fontsize=7.4, color=P.MUTED, va="bottom",
              linespacing=1.4)
     P.save(fig, fname)
 

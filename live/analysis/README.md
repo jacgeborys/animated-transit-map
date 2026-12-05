@@ -133,7 +133,8 @@ Yearly figures = day × 250 working days (assumption, like the load factor).
   **Switches / track crossings ("rozjazdy", "krzyżaki")**: hard limit 15 km/h from 3 m before to 30 m after (rule from a tram
   professional; `switches.py` SW_*). Sources: OSM nodes `railway=switch|railway_crossing` on `railway=tram` ways
   (`fetch_switches.py` → `_cache/switches.json`, 1,027 nodes) + branch/crossing points of the OSM tram tracks in
-  `D:\QGIS\osm_basemap\warsawailways.gpkg` with no tagged node within 15 m (OSM tagging covers only ~77 %; every such point has
+  `D:\QGIS\osm_basemap\warsaw
+ailways.gpkg` with no tagged node within 15 m (OSM tagging covers only ~77 %; every such point has
   ≥ 3 track arms within 12 m, i.e. real). Assigned to a shape within 4 m and ≤ 1 m farther than the nearest shape (other
   direction's track is ~3.5 m away). On routes: 358 tagged switches, 209 crossings, 197 untagged switches. Tagged crossings need ≥ 4 tram-track arms at the node (10 crosswalks mis-tagged as railway_crossing dropped). Field-checked removals: `switches.EXCLUDE` (Muzeum Narodowe switch, gone). Check them on
   `py -3.11 switches.py` → `_output/switches_map_<date>.html`. Real moving speed in the zones: median 17.6 km/h vs 32 elsewhere
@@ -152,6 +153,10 @@ Yearly figures = day × 250 working days (assumption, like the load factor).
   running — a steep rise = where time goes; the end values add up to real − ideal. Standing at lights is time, not distance:
   the black line includes it (speed = 10 m / all time spent there) and "stoi N s" labels mark where it piles up (≥ 3 s/tram).
   Blue bands = switch zones (15 km/h), ▲ switch, ✕ crossing.
+  Red time at near-side platforms (dwell above that stop's `nearside` baseline median) is moved from "dwell" to lights:
+  "czeka N s" labels = track standing + platform red, merged within 150 m. Bottom panel = **stop-to-stop bars** (section =
+  just after one stop → just after the next, incl. its dwell): normal dwell (grey) + braking/pulling away + waiting for green +
+  slow running, "+N s" = avoidable loss. (Replaced the cumulative area chart, which hid where the time went.)
 
 Findings 24.11.2026: slow running outside stop zones ≈ 295 tram-h/day (425 before the switch limit; the difference sat in
 junction throats), vs standing at lights/queues 415 h. Top of the ranking unchanged: Dywizjonu 303, Al. Jerozolimskie overpass,
