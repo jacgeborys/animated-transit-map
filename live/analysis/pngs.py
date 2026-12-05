@@ -693,6 +693,10 @@ def fig_nearside():
         ax.plot([r.p50, min(r.p85, xmax)], [yi, yi], color="white", lw=9.5, solid_capstyle="round", zorder=2)
         ax.plot([r.p50, min(r.p85, xmax)], [yi, yi], color=RAMP(norm(r.hidden_s)), lw=7, solid_capstyle="round", zorder=3)
         ax.plot([r.p75], [yi], marker="|", ms=8, mew=1.8, color="white", zorder=4)
+        if nb:   # own baseline from the stop's other post -> say so (Dw. Centralny: big interchange, long normal stop)
+            why = "\n(duży węzeł przesiadkowy, długie wsiadanie)" if r.b_p50 >= 25 else ""
+            ax.text(r.b_p50, yi - 0.30, f"wzorzec: drugi słupek przystanku, mediana {r.b_p50:.0f} s{why}", fontsize=6.6,
+                    color=INK2, va="top", ha="left", zorder=5, linespacing=1.25)
     ax.set_xlim(0, xmax); ax.set_ylim(-0.7, len(top) - 0.3)
     ax.set_xticks([0, 30, 60, 90, 120]); ax.set_xticklabels(["0", "30", "60", "90", "120 s"], fontsize=8.5)
     ax.tick_params(axis="x", length=3, pad=3, color=INK)
