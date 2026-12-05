@@ -345,11 +345,17 @@ _NS = None
 
 
 def nearside_baseline():
-    """{stop_id: normal dwell (baseline median, s)} for near-side posts (near_side.py output)."""
+    """{stop_id: share of the platform dwell that is waiting for green} for near-side posts (near_side.py output):
+    hidden_s / (baseline median + hidden_s). Applied as a share because the 10 s GPS pooling sees only ~60-75 % of the
+    per-stop dwell near_side.py measures, so subtracting its baseline in seconds would hide most of the wait."""
     global _NS
     if _NS is None:
         f = C.OUT / f"nearside_{C.DATE}.csv"
-        _NS = (pd.read_csv(f, dtype={"stop_id": str}).groupby("stop_id").b_p50.mean().to_dict() if f.exists() else {})
+        if f.exists():
+            N = pd.read_csv(f, dtype={"stop_id": str}).groupby("stop_id")[["hidden_s", "b_p50"]].mean()
+            _NS = (N.hidden_s / (N.b_p50 + N.hidden_s)).clip(0, 1).to_dict()
+        else:
+            _NS = {}
     return _NS
 
 
@@ -359,7 +365,8 @@ def fig_profile(R, iv, obs, st, title, line, a, b, fname):
         print("   no shape for", title, line, a, b)
         return
     sid, lo, hi, stops = pk
-    g = R[(R.shape_id == sid) & (R.b * BIN >= lo) & (R.b * BIN < hi)].sort_values("b").reset_index(drop=True)
+    # include the full dwell at the first and last stop of the section (+-60 m)
+    g = R[(R.shape_id == sid) & (R.b * BIN >= lo - 60) & (R.b * BIN < hi + 60)].sort_values("b").reset_index(drop=True)
     g = g.fillna({"t_plat_run": 0, "t_line_run": 0, "slow_s": 0, "stopz_s": 0})
     # termini: layover / holding, not delay -> no dwell, waiting or losses there. Zone = first / last TERMINUS_M of the
     # route, extended to 250 m past the last platform carrying the start terminus name (loops with 2 platforms, e.g.
@@ -376,6 +383,7 @@ def fig_profile(R, iv, obs, st, title, line, a, b, fname):
     sm = lambda a_: pd.Series(np.asarray(a_, float)).rolling(5, center=True, min_periods=1).sum().to_numpy()
     v_real = 5 * BIN / sm(real_t) * 3.6
     v_move = 5 * BIN / sm(g.t_move_run) * 3.6
+    v_real[:2] = v_real[-2:] = v_move[:2] = v_move[-2:] = np.nan     # rolling-window edge effects
     runs = obs[obs.shape_id == sid]
     hd = runs.trip_headsign.mode().iat[0]
     # platform dwell at near-side stops: the part above a normal stop there is waiting for green -> counted as lights
@@ -389,7 +397,7 @@ def fig_profile(R, iv, obs, st, title, line, a, b, fname):
         if sid_ in nearside_baseline():
             k = np.flatnonzero(np.abs(c - m) <= 60)
             d = dwell_ok[k].sum()
-            w = max(d - nearside_baseline()[sid_], 0)
+            w = d * nearside_baseline()[sid_]
             if d > 0 and w > 0:
                 wait_pl[k] = dwell_ok[k] * w / d
                 dwell_ok[k] -= wait_pl[k]
@@ -455,7 +463,7 @@ def fig_profile(R, iv, obs, st, title, line, a, b, fname):
         ax.annotate(f"czeka {w:.0f} s", (xc, 7), xytext=(xc, 18 + 8 * lvl), fontsize=8.5, fontweight=700, color=C_SIG, ha="center",
                     va="bottom", arrowprops=dict(arrowstyle="-|>", color=C_SIG, lw=0.8, mutation_scale=7), zorder=7,
                     path_effects=[pe.withStroke(linewidth=3.5, foreground=P.BG)])
-    ax.set_ylim(0, ymax); ax.set_xlim(0, x.iat[-1])
+    ax.set_ylim(0, ymax); ax.set_xlim(x.iat[0], x.iat[-1])
     ax.set_ylabel("km/h"); ax.grid(axis="y", color=P.RULE, lw=0.6)
     ax.tick_params(labelbottom=False)
     for s_ in ("top", "right"):
@@ -470,7 +478,7 @@ def fig_profile(R, iv, obs, st, title, line, a, b, fname):
     ax.legend(h_, l_, loc="upper left", fontsize=8, frameon=False, ncol=4, bbox_to_anchor=(0, -0.01))
     # time lost vs ideal, stop to stop: a section = from just after one stop to just after the next (incl. its dwell)
     ax2 = fig.add_axes([0.07, 0.165, 0.88, 0.20])
-    edges = np.r_[lo, stop_m[1:-1] + 60, hi + 1]
+    edges = np.r_[lo - 60, stop_m[1:-1] + 60, hi + 61]
     sec = np.clip(np.searchsorted(edges, c, side="right") - 1, 0, len(edges) - 2)
     cols = {"dwell": dwell_ok, "stopz": g.stopz_s.to_numpy(float), "sig": g.t_line_run.to_numpy(float) + wait_pl,
             "slow": g.slow_s.to_numpy(float)}
@@ -489,7 +497,7 @@ def fig_profile(R, iv, obs, st, title, line, a, b, fname):
         if l_ >= 3:
             ax2.text((xa + xb) / 2, h + base.max() * 0.03, f"+{l_:.0f} s", ha="center", va="bottom", fontsize=8.5,
                      fontweight=700, color=P.INK)
-    ax2.set_xlim(0, x.iat[-1]); ax2.set_ylim(0, max(base.max() * 1.4, 20))
+    ax2.set_xlim(x.iat[0], x.iat[-1]); ax2.set_ylim(0, max(base.max() * 1.4, 20))
     ax2.set_ylabel("s na tramwaj vs wzorzec"); ax2.set_xlabel("km od przystanku " + a)
     ax2.grid(axis="y", color=P.RULE, lw=0.6); ax2.set_axisbelow(True)
     for s_ in ("top", "right"):

@@ -153,7 +153,11 @@ ailways.gpkg` with no tagged node within 15 m (OSM tagging covers only ~77 %; ev
   running — a steep rise = where time goes; the end values add up to real − ideal. Standing at lights is time, not distance:
   the black line includes it (speed = 10 m / all time spent there) and "stoi N s" labels mark where it piles up (≥ 3 s/tram).
   Blue bands = switch zones (15 km/h), ▲ switch, ✕ crossing.
-  Red time at near-side platforms (dwell above that stop's `nearside` baseline median) is moved from "dwell" to lights:
+  Red time at near-side platforms is moved from "dwell" to lights as a SHARE: hidden_s / (baseline + hidden_s) from
+  near_side.py × the profile's platform time (10 s GPS pooling sees only ~60-75 % of the per-stop dwell near_side.py
+  measures, so subtracting the baseline in seconds hid most of the wait, e.g. Centrum W 3 s instead of ~25 s).
+  Each section includes the full dwell at its first and last stop (±60 m), e.g. Dw. Centralny W at the end of line 7's.
+  Previously:
   "czeka N s" labels = track standing + platform red, merged within 150 m. Bottom panel = **stop-to-stop bars** (section =
   just after one stop → just after the next, incl. its dwell): normal dwell (grey) + braking/pulling away + waiting for green +
   slow running, "+N s" = avoidable loss. (Replaced the cumulative area chart, which hid where the time went.)
