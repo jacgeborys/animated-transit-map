@@ -59,3 +59,6 @@ bus_lanes/_data/
 bus_lanes/_output/*.gpkg
 bus_lanes/_output/review_data.json
 bus_lanes/_output/weryfikacja_buspasow.html
+
+# bus congestion animation videos (~25 MB each; re-render with bus_anim.py)
+live/analysis/_output/bus/anim/*.mp4

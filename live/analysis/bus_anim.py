@@ -1,0 +1,252 @@
+"""
+Bus step 5 — animation: how stuck the buses are, through the day (run with TA_MODE=bus, after bus_corridors.py).
+
+  * the bus network = 80 m directional cells (same as the congestion map), drawn along the real bus path,
+    offset to the right-hand side so both directions show
+  * every frame = a rolling 15-minute window (frames every STEP_MIN minutes)
+  * line width = buses through the cell in the window; colour = speed WITHOUT platform dwell relative to the
+    cell's own free flow (mean pace of its 2nd-4th fastest hours, as in bus_corridors.py), 5 fixed classes
+  * cells with < MIN_BUSES in the window stay grey (no data is not free flow)
+  * bottom strip: buses "standing in traffic" city-wide = excess time vs free flow per minute / 60
+
+Output: _output/bus/anim/autobusy_korki_<view>.mp4 (+ stills with --stills)
+Usage:  TA_MODE=bus py -3.11 live/analysis/bus_anim.py --view centre [--stills 8:00,12:00,17:00]
+"""
+
+import argparse
+import json
+
+import numpy as np
+from scipy import sparse
+import pandas as pd
+import shapely
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+from matplotlib import animation
+from matplotlib.collections import LineCollection
+from matplotlib.patches import Rectangle
+
+import ta_config as C
+assert C.MODE == "bus", "run with TA_MODE=bus"
+import pngs as P
+from pngs import BG, INK, INK2, MUTED, RULE, NET, WATER, HEAD
+
+CELL = 80
+WINDOW_MIN = 15
+STEP_MIN = 2
+T0, T1 = 5 * 60, 23 * 60
+MIN_BUSES = 3
+MIN_TRIPS_DAY = 40
+REF_MIN_DT = 60                # s of observed time an hour-cell needs to count for free flow (80 m cells are short)
+OFFSET_M = 6                    # right-hand offset of each direction's line
+FPS = 15
+FFMPEG = r"C:\ffmpeg\bin\ffmpeg.exe"
+# speed as a share of free flow -> class (fixed edges, same ramp as the PNG set)
+EDGES = [0.3, 0.5, 0.7, 0.9]
+CLASS_COL = ["#6e0a2e", "#b5174b", "#e63e6d", "#ffa06b", "#f3d873"]     # stuck ... free
+CLASS_LAB = ["< 30% — stoi", "30–50%", "50–70%", "70–90%", "≥ 90% — bez korka"]
+NODATA = "#d9dad6"
+VIEWS = {"centre": (637600, 487600, 4200), "city": None}
+
+
+def prepare():
+    """Spread every non-dwell GPS interval over the 10 m network samples it covers (its own shape), so each 80 m
+    directional cell gets the time actually spent in it; then per (cell, minute): distance, time, bus passages."""
+    obs = pd.read_parquet(C.CACHE / f"trips_obs_{C.DATE}.parquet")
+    iv = pd.read_parquet(C.CACHE / f"intervals_{C.DATE}.parquet",
+                         columns=["trip_id", "t0", "dt", "m", "dm", "stand", "zone", "anomaly"])
+    iv = iv[~iv.anomaly & (iv.dm < 300) & (iv.zone != "terminus") & ~(iv.stand & (iv.zone == "platform"))]
+    iv = iv.join(obs.set_index("trip_id").shape_id, on="trip_id")
+    ns = pd.read_parquet(C.CACHE / f"net_samples_{C.DATE}.parquet", columns=["shape_id", "m", "x", "y", "heading"])
+    ns = ns[ns.shape_id.isin(set(obs.shape_id))].sort_values(["shape_id", "m"]).reset_index(drop=True)
+    hs = (np.floor(((ns.heading.to_numpy() + 22.5) % 360) / 45)).astype(np.int64)
+    ckey = (np.floor(ns.x.to_numpy() / CELL).astype(np.int64) * 100000 + np.floor(ns.y.to_numpy() / CELL).astype(np.int64)) * 8 + hs
+    sh_codes, sh_uni = pd.factorize(ns.shape_id)
+    start = pd.Series(np.arange(len(ns))).groupby(sh_codes).min().to_numpy()
+    count = np.bincount(sh_codes)
+    code = pd.Series(np.arange(len(sh_uni)), index=sh_uni)
+
+    sc = iv.shape_id.map(code).to_numpy()
+    ok = ~np.isnan(sc)
+    iv = iv[ok]; sc = sc[ok].astype(np.int64)
+    a0 = np.floor((iv.m.to_numpy() - iv.dm.to_numpy() / 2) / 10).astype(np.int64)
+    n = np.maximum(np.ceil(iv.dm.to_numpy() / 10).astype(np.int64), 1)
+    rep = np.repeat(np.arange(len(iv)), n)
+    off = np.arange(len(rep)) - np.repeat(np.cumsum(n) - n, n)                 # 0..n-1 within each interval
+    j = np.clip(a0[rep] + off, 0, count[sc][rep] - 1)
+    row = start[sc][rep] + j
+    frac = (off + 0.5) / n[rep]
+    S = pd.DataFrame({"cell": ckey[row],
+                      "minute": ((iv.t0.to_numpy()[rep] + iv.dt.to_numpy()[rep] * frac) // 60).astype(np.int32),
+                      "dt": (iv.dt.to_numpy() / n)[rep].astype(np.float32),
+                      "dm": (iv.dm.to_numpy() / n)[rep].astype(np.float32),
+                      "trip": pd.factorize(iv.trip_id)[0][rep].astype(np.int32)})
+    print(f"{len(iv):,} intervals -> {len(S):,} 10 m pieces")
+    S["hour"] = S.minute // 60
+
+    # free flow per cell (2nd-4th fastest hours), relaxed for short cells
+    h = S.groupby(["cell", "hour"]).agg(dm=("dm", "sum"), dt=("dt", "sum"))
+    h = h[(h.dt >= REF_MIN_DT) & (h.dm > 0)]
+    h["pace"] = h.dt / h.dm
+    ref = h.sort_values("pace").groupby(level=0).pace.apply(lambda v: v.iloc[1:4].mean() if len(v) >= 4 else np.nan).dropna()
+    trips = S.groupby("cell").trip.nunique()
+    good = trips[trips >= MIN_TRIPS_DAY].index.intersection(ref.index)
+    cells = pd.DataFrame({"ref_pace": ref.loc[good]})
+    cells["k"] = np.arange(len(cells))
+    S = S[S.cell.isin(good)]
+    S["k"] = S.cell.map(cells.k).to_numpy()
+
+    mins = np.arange(T0 - WINDOW_MIN, T1 + 1)
+    S = S[(S.minute >= mins[0]) & (S.minute <= mins[-1])]
+    mi = (S.minute - mins[0]).to_numpy()
+    nc, nm = len(cells), len(mins)
+    flat = S.k.to_numpy() * nm + mi
+    DM = np.bincount(flat, weights=S.dm.to_numpy(), minlength=nc * nm).reshape(nc, nm)
+    DT = np.bincount(flat, weights=S.dt.to_numpy(), minlength=nc * nm).reshape(nc, nm)
+    first = S.assign(mi=mi).sort_values("minute").drop_duplicates(["k", "trip"])   # one passage per bus and cell
+    NB = np.bincount(first.k.to_numpy() * nm + first.mi.to_numpy(), minlength=nc * nm).reshape(nc, nm).astype(float)
+    # pool each cell with its neighbours along the bus routes (~240 m): 80 m alone is too noisy (single red lights)
+    nsk = pd.Series(ckey).map(cells.k).to_numpy()
+    shp = sh_codes
+    nxt_k, nxt_s = np.roll(nsk, -1), np.roll(shp, -1)
+    e = (shp == nxt_s) & ~np.isnan(nsk) & ~np.isnan(nxt_k) & (nsk != nxt_k)
+    i0, i1 = nsk[e].astype(np.int64), nxt_k[e].astype(np.int64)
+    W = sparse.coo_matrix((np.ones(2 * len(i0)), (np.r_[i0, i1], np.r_[i1, i0])), shape=(nc, nc)).tocsr()
+    W.data[:] = 1.0
+    W = W + sparse.identity(nc, format="csr")
+    DMs, DTs, NBs = W @ DM, W @ DT, NB                                      # bus count stays the cell's own
+    rps = (W @ (DM * 0 + cells.ref_pace.to_numpy()[:, None] * DM)) / np.maximum(DMs, 1e-9)   # dm-weighted free-flow pace
+    EX = DT - DM * cells.ref_pace.to_numpy()[:, None]                       # excess s vs free flow, per minute (own cell)
+    # geometry: each cell along its busiest shape's samples (+-1 sample so neighbouring cells join)
+    runs = obs.groupby("shape_id").size()
+    ns["cell"], ns["runs"] = ckey, ns.shape_id.map(runs).to_numpy()
+    sel = ns[ns.cell.isin(good)]
+    best = sel.sort_values("runs", ascending=False).drop_duplicates("cell").set_index("cell").shape_id
+    sel = sel[sel.shape_id.to_numpy() == best.reindex(sel.cell).to_numpy()]
+    paths = [None] * nc
+    for (cell, sid), g in sel.groupby(["cell", "shape_id"]):
+        lo, hi = g.index.min() - 1, g.index.max() + 1
+        p = ns.loc[max(lo, 0): hi]
+        p = p[p.shape_id == sid]
+        hh = np.radians(p.heading.to_numpy())
+        paths[cells.k[cell]] = np.column_stack([p.x.to_numpy() + np.cos(hh) * OFFSET_M, p.y.to_numpy() - np.sin(hh) * OFFSET_M])
+    return cells, mins, DMs, DTs, NBs, EX, paths, rps
+
+
+def window(A, i):
+    """Rolling sum over the WINDOW_MIN minutes ending at column i (inclusive)."""
+    return A[:, i - WINDOW_MIN + 1: i + 1].sum(1)
+
+
+def frame_state(DM, DT, NB, RP, i):
+    dm, dt, nb = window(DM, i), window(DT, i), window(NB, i)
+    rp = (window(RP * DM, i)) / np.maximum(dm, 1e-9)                       # free-flow pace of the pooled stretch
+    ok = (nb >= MIN_BUSES) & (dt >= 20) & (dm > 0)
+    ratio = np.where(ok, (dm / np.maximum(dt, 1e-9)) * rp, np.nan)       # speed / free-flow speed
+    cls = np.where(ok, np.searchsorted(EDGES, np.nan_to_num(ratio)), -1)
+    return cls, nb
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--view", default="centre", choices=VIEWS)
+    ap.add_argument("--stills", default="")
+    a = ap.parse_args()
+
+    cells, mins, DM, DT, NB, EX, paths, RP = prepare()
+    keep = np.array([p is not None and len(p) >= 2 for p in paths])
+    print(f"{len(cells):,} cells, {keep.sum():,} with a path; frames every {STEP_MIN} min")
+    D = json.loads((C.OUT / f"corridors_{C.DATE}.json").read_text(encoding="utf-8"))
+
+    # network-wide: buses 'standing' in traffic = excess s vs free flow per minute / 60
+    stuck = EX.sum(0) / 60                       # signed sum: random +- noise cancels, real delay stays
+    stuck_s = pd.Series(stuck).rolling(WINDOW_MIN, min_periods=1).mean().to_numpy()
+
+    if VIEWS[a.view]:
+        cx, cy, half = VIEWS[a.view]
+        bounds = (cx - half, cy - half * 0.86, cx + half, cy + half * 0.86)
+        lw_scale = 1.0
+    else:
+        allp = np.concatenate([p for p, k in zip(paths, keep) if k])
+        x0, x1 = np.percentile(allp[:, 0], [2, 98]); y0, y1 = np.percentile(allp[:, 1], [2, 98])
+        w = max(x1 - x0, (y1 - y0) / 0.86)
+        bounds = ((x0 + x1) / 2 - w / 2, (y0 + y1) / 2 - w * 0.43, (x0 + x1) / 2 + w / 2, (y0 + y1) / 2 + w * 0.43)
+        lw_scale = 0.55
+    water = P.context_layers(bounds)
+
+    fig = plt.figure(figsize=(8, 10), dpi=135)
+    fig.text(0.06, 0.965, "Autobusy w korkach:\njeden dzień w Warszawie", fontsize=24, fontweight=800, family=HEAD,
+             va="top", color=INK, linespacing=1.1)
+    fig.text(0.06, 0.857, "Kolor = prędkość autobusu w porównaniu z jazdą bez korków w tym samym miejscu\n"
+             "(bez postojów na przystankach). Grubość = liczba autobusów w ostatnich 15 minutach.",
+             fontsize=10.5, color=INK2, va="top", linespacing=1.45)
+    for j, (col, lab) in enumerate(zip(CLASS_COL[::-1], CLASS_LAB[::-1])):
+        x = 0.06 + j * 0.178
+        fig.patches.append(Rectangle((x, 0.796), 0.03, 0.009, color=col, transform=fig.transFigure, figure=fig))
+        fig.text(x + 0.036, 0.8005, lab, fontsize=8.3, color=INK2, va="center")
+    clock = fig.text(0.94, 0.965, "", fontsize=30, fontweight=800, family=HEAD, ha="right", va="top", color=INK)
+
+    ax = fig.add_axes([0.02, 0.175, 0.96, 0.605]); ax.set_aspect("equal"); ax.axis("off")
+    if len(water):
+        water.plot(ax=ax, color=WATER, linewidth=0, zorder=1)
+    P.draw_net(ax, D, lw=0.45, color="#d3d4d0")
+    segs = [p for p, k in zip(paths, keep) if k]
+    idx = np.flatnonzero(keep)
+    lc = LineCollection(segs, linewidths=0.5, colors=NODATA, capstyle="butt", zorder=3)
+    ax.add_collection(lc)
+    ax.set_xlim(bounds[0], bounds[2]); ax.set_ylim(bounds[1], bounds[3])
+
+    sx = fig.add_axes([0.08, 0.065, 0.86, 0.075])
+    tt = mins / 60
+    m = (mins >= T0)
+    sx.fill_between(tt[m], stuck_s[m], color="#e9c9d2", lw=0)
+    sx.plot(tt[m], stuck_s[m], color="#b5174b", lw=1.2)
+    cur = sx.axvline(T0 / 60, color=INK, lw=1.2)
+    dot, = sx.plot([], [], "o", color=INK, ms=4)
+    sx.set_xlim(T0 / 60, T1 / 60); sx.set_ylim(0, stuck_s[m].max() * 1.15)
+    sx.set_xticks(range(6, 24, 2)); sx.set_xticklabels([f"{h}:00" for h in range(6, 24, 2)], fontsize=8)
+    sx.tick_params(axis="y", labelsize=7.5, length=0); sx.tick_params(axis="x", length=0)
+    for s in sx.spines.values():
+        s.set_visible(False)
+    sx.grid(axis="y", color=RULE, lw=0.5)
+    sx.set_title("Cała sieć: ile autobusów naraz „stoi” w korkach (strata czasu wobec jazdy bez korków)", fontsize=8.6,
+                 color=INK2, loc="left", pad=4)
+    fig.text(0.06, 0.012, "Dane: GPS autobusów ZTM, rozkład GTFS (mkuran.pl), OpenStreetMap · wtorek 24.11.2026",
+             fontsize=7.4, color=MUTED, va="bottom")
+
+    cols_arr = np.array(CLASS_COL)
+
+    def draw(i):
+        cls, nb = frame_state(DM, DT, NB, RP, i)
+        cls, nb = cls[idx], nb[idx]
+        col = np.where(cls >= 0, cols_arr[np.clip(cls, 0, 4)], NODATA)
+        lw = np.where(cls >= 0, (0.9 + 0.75 * np.sqrt(np.clip(nb, 0, 40))) * lw_scale, 0.5 * lw_scale)
+        order = np.argsort(np.where(cls >= 0, 5 - cls, -1))                 # stuck drawn last (on top)
+        lc.set_segments([segs[j] for j in order]); lc.set_color(col[order]); lc.set_linewidth(lw[order])
+        t = mins[i]
+        clock.set_text(f"{t // 60}:{t % 60:02d}")
+        cur.set_xdata([t / 60, t / 60]); dot.set_data([t / 60], [stuck_s[i]])
+        return lc, clock, cur, dot
+
+    outdir = C.OUT / "anim"
+    outdir.mkdir(parents=True, exist_ok=True)
+    if a.stills:
+        for s in a.stills.split(","):
+            h, mm = map(int, s.split(":"))
+            i = int(np.flatnonzero(mins == h * 60 + mm)[0])
+            draw(i)
+            f = outdir / f"still_{a.view}_{h:02d}{mm:02d}.png"
+            fig.savefig(f, dpi=135); print("  ", f.name)
+        return
+    frames = [int(np.flatnonzero(mins == t)[0]) for t in range(T0, T1 + 1, STEP_MIN)]
+    plt.rcParams["animation.ffmpeg_path"] = FFMPEG
+    writer = animation.FFMpegWriter(fps=FPS, codec="libx264", bitrate=6000, extra_args=["-pix_fmt", "yuv420p"])
+    out = outdir / f"autobusy_korki_{a.view}.mp4"
+    anim = animation.FuncAnimation(fig, draw, frames=frames, blit=False)
+    anim.save(str(out), writer=writer, dpi=135)
+    print("wrote", out, f"({len(frames)} frames, {len(frames) / FPS:.0f} s)")
+
+
+if __name__ == "__main__":
+    main()
