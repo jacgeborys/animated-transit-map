@@ -159,7 +159,7 @@ Most Gdański.
 Worst: Puławska S at Rakowiecka (18 km/h, 38 s/tram), **Dywizjonu 303 W Koło → Marynin** (800 m at 22 km/h on a straight,
 71 s/tram — looks like a restriction), Pułkowa / Al. Wittek (lines 2 6 17), Targowa at Dw. Wileński, **Most Gdański both ways at
 20 km/h** (restriction), **Al. Jerozolimskie W: overpass west of the Most Poniatowskiego stop** (500 m at 28 km/h, −29 s/tram on
-line 7; the bridge itself is fast, ~45 km/h). Line 7 Rondo Waszyngtona → Dw. Centralny: 9:29 real vs 6:28 ideal (5:46 before
+line 7; the bridge itself is fast, ~45 km/h). Line 7 Rondo Waszyngtona → Dw. Centralny: 9:29 real vs 6:17 ideal (5:46 before
 the switch limit).
 
 ## Next
