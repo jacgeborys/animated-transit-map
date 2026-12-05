@@ -27,13 +27,14 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.colors import LinearSegmentedColormap, Normalize
 from matplotlib.collections import LineCollection
-from matplotlib.patches import Polygon, FancyBboxPatch
+from matplotlib.patches import Polygon, FancyBboxPatch, Rectangle
 
 import ta_config as C
 
 OUT = C.OUT / "png"
 RAMP = LinearSegmentedColormap.from_list("ylpkrd", ["#fff1a8", "#ffd166", "#ffa06b", "#f9718f", "#e63e6d", "#b5174b", "#6e0a2e"])
 BG, INK, INK2, MUTED, RULE, NET, ROAD, WATER = "#f6f5f3", "#16181c", "#43474f", "#878b93", "#dedfdc", "#c9cbc8", "#e3e3e0", "#d7e3ec"
+GREY_NB, GREY_ED = "#cfd0cd", "#9a9c98"     # fig 09: estimated normal dwell (neighbouring post / similar stops)
 C_MOVE, C_PLAT, C_LOST = "#cfd1d4", "#3aa08c", "#e63e6d"
 HEAD = ["Montserrat", "Segoe UI Symbol"]
 BODY = ["Inter 18pt", "Segoe UI", "Segoe UI Symbol"]
@@ -680,23 +681,27 @@ def fig_nearside():
            f"Na {len(N)} przystankach tuż przed skrzyżowaniem tramwaje stoją dłużej, niż trwa\n"
            f"wymiana pasażerów. Łącznie ok. {pl_num(N.tram_h_low.sum())}–{pl_num(N.tram_h.sum())} godzin tramwajów dziennie\n"
            f"(≈ {pl_num(N.pax_h.sum() / 1000, 1)} tys. godzin pasażerów) — doliczone w rankingu skrzyżowań.")
-    ax = fig.add_axes([0.40, 0.115, 0.34, 0.60])
+    ax = fig.add_axes([0.40, 0.115, 0.34, 0.565])
     norm = Normalize(0, 60)
     y = np.arange(len(top))
     xmax = 130
     for yi, r in zip(y, top.itertuples()):
-        ax.plot([r.b_p50, r.b_p85], [yi, yi], color="#d2d3d0", lw=13, solid_capstyle="butt", zorder=1)
+        nb = r.baseline == "same stop group"
+        ax.plot([0, r.p50], [yi, yi], color=RULE, lw=0.8, zorder=0)
+        ax.barh(yi, r.b_p85 - r.b_p50, left=r.b_p50, height=0.42, color=GREY_NB if nb else "none",
+                edgecolor=GREY_ED, hatch=None if nb else "/////", lw=0.6 if not nb else 0, zorder=1)
         ax.plot([r.p50, min(r.p85, xmax)], [yi, yi], color="white", lw=9.5, solid_capstyle="round", zorder=2)
         ax.plot([r.p50, min(r.p85, xmax)], [yi, yi], color=RAMP(norm(r.hidden_s)), lw=7, solid_capstyle="round", zorder=3)
         ax.plot([r.p75], [yi], marker="|", ms=8, mew=1.8, color="white", zorder=4)
     ax.set_xlim(0, xmax); ax.set_ylim(-0.7, len(top) - 0.3)
     ax.set_xticks([0, 30, 60, 90, 120]); ax.set_xticklabels(["0", "30", "60", "90", "120 s"], fontsize=8.5)
-    ax.tick_params(axis="x", length=0, pad=4)
+    ax.tick_params(axis="x", length=3, pad=3, color=INK)
     for xv in (30, 60, 90, 120):
         ax.axvline(xv, color=RULE, lw=0.6, zorder=0)
     ax.set_yticks([])
-    for s in ax.spines.values():
-        s.set_visible(False)
+    for k_, s in ax.spines.items():
+        s.set_visible(k_ in ("left", "bottom"))
+        s.set_color(INK); s.set_linewidth(1.0)
     for yi, r in zip(y, top.itertuples()):
         ax.text(-0.04, yi + 0.17, f"{r.stop_name} {ARW.get(r.dir, '')}", transform=ax.get_yaxis_transform(), ha="right",
                 va="center", fontsize=9.6, fontweight=700)
@@ -704,24 +709,27 @@ def fig_nearside():
         jn = jn if len(jn) <= 34 else jn[:33] + "…"
         ax.text(-0.04, yi - 0.22, f"przed: {jn} · {r.lines}", transform=ax.get_yaxis_transform(), ha="right",
                 va="center", fontsize=6.9, color=MUTED)
-    ax2 = fig.add_axes([0.76, 0.115, 0.22, 0.60], sharey=ax); ax2.axis("off")
+    ax2 = fig.add_axes([0.76, 0.115, 0.22, 0.565], sharey=ax); ax2.axis("off")
     for yi, r in zip(y, top.itertuples()):
         ax2.text(0.02, yi, f"{r.held_share * 100:.0f}%", fontsize=9.6, va="center")
         ax2.text(0.36, yi, f"+{r.hidden_s:.0f} s", fontsize=9.6, va="center", fontweight=700)
         ax2.text(1.0, yi, pl_num(r.pax_h), fontsize=9.6, va="center", ha="right")
     for x, t, ha in ((0.02, "stoi za\ndługo", "left"), (0.36, "czeka\n(śr.)", "left"), (1.0, "godz. pas.\n/ dobę", "right")):
         ax2.text(x, len(top) - 0.35, t.upper(), fontsize=6.8, color=MUTED, fontweight=600, va="bottom", ha=ha, linespacing=1.2)
-    ax.text(0, len(top) - 0.35, "POSTÓJ NA PRZYSTANKU", fontsize=6.8, color=MUTED, fontweight=600, va="bottom")
+    ax.text(0, len(top) - 0.35, "POSTÓJ NA PRZYSTANKU, s", fontsize=6.8, color=MUTED, fontweight=600, va="bottom")
     # key
-    kx, ky = 0.06, 0.765
-    fig.patches.append(FancyBboxPatch((kx, ky), 0.05, 0.011, boxstyle="round,pad=0,rounding_size=0.004", transform=fig.transFigure,
-                                      fc=RULE, ec="none"))
-    fig.text(kx + 0.06, ky + 0.0055, "zwykły postój (bez świateł)", fontsize=8.3, color=INK2, va="center")
-    fig.patches.append(FancyBboxPatch((kx, ky - 0.022), 0.05, 0.011, boxstyle="round,pad=0,rounding_size=0.005",
+    kx, ky = 0.06, 0.785
+    fig.patches.append(FancyBboxPatch((kx, ky), 0.05, 0.011, boxstyle="round,pad=0,rounding_size=0.005",
                                       transform=fig.transFigure, fc=RAMP(0.75), ec="none"))
-    fig.text(kx + 0.06, ky - 0.0165, "ten przystanek (kreska = 75. perc.)", fontsize=8.3, color=INK2, va="center")
-    fig.text(kx, ky - 0.040, "paski: od mediany do 85. percentyla", fontsize=7.6, color=MUTED, va="center")
-    colorbar(fig, [0.60, 0.755, 0.34, 0.008], norm, "Czekanie na zielone, s na tramwaj", [0, 20, 40, 60])
+    fig.text(kx + 0.06, ky + 0.0055, "ten przystanek (kreska = 75. perc.)", fontsize=8.3, color=INK2, va="center")
+    fig.text(kx, ky - 0.016, "SZACOWANY ZWYKŁY POSTÓJ (BEZ ŚWIATEŁ):", fontsize=6.8, color=MUTED, fontweight=600, va="center")
+    fig.patches.append(Rectangle((kx, ky - 0.036), 0.05, 0.011, transform=fig.transFigure, fc=GREY_NB, ec="none"))
+    fig.text(kx + 0.06, ky - 0.0305, "wg sąsiedniego słupka bez świateł", fontsize=8.3, color=INK2, va="center")
+    fig.patches.append(Rectangle((kx, ky - 0.054), 0.05, 0.011, transform=fig.transFigure, fc="none", ec=GREY_ED,
+                                 hatch="/////", lw=0.6))
+    fig.text(kx + 0.06, ky - 0.0485, "wg podobnie obłożonych przystanków bez świateł", fontsize=8.3, color=INK2, va="center")
+    fig.text(kx, ky - 0.068, "paski: od mediany do 85. percentyla postoju", fontsize=7.6, color=MUTED, va="center")
+    colorbar(fig, [0.60, 0.765, 0.34, 0.008], norm, "Czekanie na zielone, s na tramwaj", [0, 20, 40, 60])
     fig.text(0.06, 0.087,"Stoi za długo = odsetek tramwajów stojących dłużej niż 85% postojów na porównywalnych przystankach bez świateł\n"
              "(spodziewane ok. 15%). Czeka = średnia nadwyżka postoju; najdłuższe 10% postojów przycięte (spóźnieni pasażerowie, awarie).",
              fontsize=7.2, color=MUTED, va="top", linespacing=1.4)

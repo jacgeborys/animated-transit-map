@@ -7,7 +7,8 @@ speed restrictions, worn track, switches, crawling up to a red light, cautious r
 Ideal run (per GTFS shape, 10 m bins)
   * a tram that stops only at platforms (never at a signal = perfect priority), up to IDEAL_VMAX_KMH on the straight,
     accelerating / braking at IDEAL_ACC / IDEAL_DEC, and slowing for curves to sqrt(IDEAL_LAT * radius)
-    (radius from the shape's heading change over 40 m). Standard forward / backward speed-envelope passes.
+    (radius from the shape's heading change over 40 m), and to SW_KMH from SW_BEFORE_M before to SW_AFTER_M after every
+    track switch / crossing (switches.py). Standard forward / backward speed-envelope passes.
 Real run (all GPS intervals of all trips on the shape, pooled)
   * each interval's time is spread over the 10 m bins it covers -> per bin and per tram: moving time (pooled pace, robust
     to GPS jitter), standing at the platform, standing elsewhere (lights, queues).
@@ -16,8 +17,8 @@ Time vs ideal, per bin and tram = dwell + standing elsewhere + (moving time - id
   * "braking / pulling away" inside it (10 s GPS also smears part of the dwell into "moving" there).
 Network ranking: slow-running bins of all shapes pooled on 20 m directional cells (8 headings); a cell is slow when the
   pooled moving speed is < 80 % of the ideal and it costs >= 0.3 s per tram; neighbouring slow cells -> stretches.
-  Cause hint: signal node within 80 m ahead = "przed światłami" (crawling to a red), curve-limited ideal = "łuk",
-  otherwise "prosty odcinek" (restriction, track condition, switches, traffic).
+  Cause hint: signal node within 80 m ahead = "przed światłami" (crawling to a red), switch zone = "rozjazdy" (slower
+  than even the 15 km/h limit), curve-limited ideal = "łuk", otherwise "prosty odcinek" (restriction, track, traffic).
 
 Output: _cache/slowrun_bins_<date>.parquet   per shape x 10 m bin (for the profiles)
         _output/slow_running_<date>.csv       ranked stretches
@@ -42,6 +43,7 @@ import ta_config as C
 import ta_common as T
 from signals import load_signals
 from corridors import short, lf, COMPASS
+from switches import load_switches, switch_positions, SW_BEFORE_M, SW_AFTER_M, SW_KMH
 import pngs as P
 
 BIN = 10
@@ -60,10 +62,19 @@ SECTIONS = [
 ]
 AUTO_PROFILES = 4             # + profiles around the worst slow stretches (busiest line, +-1.2 km)
 C_DWELL, C_STOPZ, C_SIG, C_SLOW, C_IDEAL = "#cfd1d4", "#ffd166", "#6e0a2e", "#e63e6d", "#3aa08c"
+C_SW, C_X = "#2f6fd0", "#f0a500"
 
 
 # ============================================================================== ideal run
-def ideal_edges(L, heads, stops_m):
+def sw_edges(n, sw_m):
+    """Bool per bin edge: inside a switch zone [m - SW_BEFORE_M, m + SW_AFTER_M] (rounded to the 10 m edge grid)."""
+    z = np.zeros(n, bool)
+    for m in sw_m:
+        z[max(int(np.rint((m - SW_BEFORE_M) / BIN)), 0):min(int(np.rint((m + SW_AFTER_M) / BIN)), n - 1) + 1] = True
+    return z
+
+
+def ideal_edges(L, heads, stops_m, sw_m=()):
     """Ideal speed (m/s) at every bin edge 0, BIN, 2*BIN ... and the curve limit there."""
     n = int(np.ceil(L.length / BIN)) + 1
     vmax = C.IDEAL_VMAX_KMH / 3.6
@@ -74,6 +85,7 @@ def ideal_edges(L, heads, stops_m):
     vcurve = np.sqrt(C.IDEAL_LAT * np.maximum(radius, 12))
     vcurve = pd.Series(vcurve).rolling(3, center=True, min_periods=1).min().to_numpy()
     lim = np.minimum(vmax, vcurve)
+    lim[sw_edges(n, sw_m)] = np.minimum(lim[sw_edges(n, sw_m)], SW_KMH / 3.6)
     zero = np.clip(np.rint(np.asarray(stops_m) / BIN).astype(int), 0, n - 1)
     lim[zero] = 0
     lim[0] = lim[-1] = 0
@@ -129,6 +141,7 @@ def build():
     print(f"{len(B):,} shape x bin rows")
 
     sig = load_signals()
+    SWP = switch_positions(load_switches(), geoms, list(B.shape_id.unique()))
     rep_trip = obs.groupby("shape_id").trip_id.first()
     out = []
     for sid, g in B.groupby("shape_id"):
@@ -136,13 +149,20 @@ def build():
         stops = st[st.trip_id == rep_trip[sid]]
         sm = stops.m.to_numpy()
         hs = ns[ns.shape_id == sid].sort_values("idx")
-        v, vcurve = ideal_edges(L, hs.heading.to_numpy(), sm)
+        swm, swk = SWP[sid]
+        v, vcurve = ideal_edges(L, hs.heading.to_numpy(), sm, swm)
         nb = len(v) - 1
         g = g[(g.b >= 0) & (g.b < nb)].set_index("b").reindex(range(nb))
         g["shape_id"] = sid
         g["t_ideal"] = bin_times(v)
         g["v_ideal"] = (v[:-1] + v[1:]) / 2 * 3.6
         g["curve"] = np.minimum(vcurve[:-1], vcurve[1:]) * 3.6 < C.IDEAL_VMAX_KMH - 1
+        z = sw_edges(nb + 1, swm)
+        g["sw_zone"] = z[:-1] & z[1:]
+        nodes = np.full(nb, "", dtype=object)
+        for m, k in zip(swm, swk):
+            nodes[min(int(m // BIN), nb - 1)] = "x" if k == "railway_crossing" or nodes[min(int(m // BIN), nb - 1)] == "x" else "s"
+        g["sw_node"] = nodes
         g["runs"] = g.ov.fillna(0) / BIN
         g["paxf"] = g.pov / g.ov
         ok = g.d_move > 2 * BIN
@@ -185,12 +205,12 @@ def rank(R):
     q["d_tt"] = BIN * q.runs
     sc = q.groupby(["shape_id", "cx", "cy", "hs"]).agg(
         runs=("runs", "mean"), slow=("slow_s", "sum"), paxf=("paxf", "mean"), mv=("mv_tt", "sum"), idl=("id_tt", "sum"), d=("d_tt", "sum"),
-        sig=("sig_ahead", "any"), curve=("curve", "any"), street=("street", "first"), route=("route_id", "first"))
+        sig=("sig_ahead", "any"), curve=("curve", "any"), sw=("sw_zone", "any"), street=("street", "first"), route=("route_id", "first"))
     sc["lost_ts"] = sc.slow * sc.runs
     sc["lost_ps"] = sc.lost_ts * sc.paxf
     cell = sc.reset_index().groupby(["cx", "cy", "hs"]).agg(
         trams=("runs", "sum"), lost_ts=("lost_ts", "sum"), lost_ps=("lost_ps", "sum"), mv=("mv", "sum"), idl=("idl", "sum"), d=("d", "sum"),
-        sig=("sig", "any"), curve=("curve", "any"), street=("street", lambda v: v.mode().iat[0] if v.notna().any() else ""),
+        sig=("sig", "any"), curve=("curve", "any"), sw=("sw", "any"), street=("street", lambda v: v.mode().iat[0] if v.notna().any() else ""),
         lines=("route", lambda v: sorted(set(v), key=lambda x: (len(x), x))))
     cell["s_tram"] = cell.lost_ts / cell.trams
     cell["ratio"] = cell.idl / cell.mv                       # moving speed / ideal speed
@@ -206,7 +226,8 @@ def rank(R):
         order = np.argsort(g.cx * np.sin(hd) + g.cy * np.cos(hd))
         pts = [[(g.cx.iat[i] + .5) * CELL, (g.cy.iat[i] + .5) * CELL] for i in order]
         lines = sorted(set(sum(g.lines, [])), key=lambda x: (len(x), x))
-        cause = "przed światłami" if g.sig.mean() >= .5 else ("łuk" if g.curve.mean() >= .5 else "prosty odcinek")
+        cause = ("przed światłami" if g.sig.mean() >= .5 else "rozjazdy" if g.sw.mean() >= .5 else
+                 "łuk" if g.curve.mean() >= .5 else "prosty odcinek")
         rows.append({"street": short(g.street.mode().iat[0]) if g.street.astype(bool).any() else "?", "dir": COMPASS[g.hs.iat[0]],
                      "len_m": int(round((g.d / g.trams).sum(), -1)), "trams": int(g.trams.median()), "lines": " ".join(lines),
                      "kmh": round(g.d.sum() / g.mv.sum() * 3.6, 1),
@@ -233,7 +254,8 @@ def fig_map(S, R, D, water):
     P.header(fig, "Gdzie tramwaje jadą wolno",
              f"Czas jazdy wolniejszej niż możliwa (bez postojów): ok. {P.pl_num(slow_h)} tramwajogodzin dziennie\n"
              f"poza otoczeniem przystanków (dla porównania: stanie na światłach i w korkach {P.pl_num(line_h)} h).\n"
-             f"Wzorzec: {C.IDEAL_VMAX_KMH} km/h, ruszanie i hamowanie {C.IDEAL_ACC} m/s², łuki wg promienia toru.", y=0.965)
+             f"Wzorzec: {C.IDEAL_VMAX_KMH} km/h, ruszanie i hamowanie {C.IDEAL_ACC} m/s², łuki wg promienia toru,\n"
+             f"rozjazdy i krzyżaki {SW_KMH} km/h (od {SW_BEFORE_M} m przed do {SW_AFTER_M} m za).", y=0.965)
     ax = fig.add_axes([0.02, 0.37, 0.96, 0.40])
     ax.set_aspect("equal", adjustable="datalim"); ax.axis("off")
     top = S.head(15)
@@ -271,10 +293,10 @@ def fig_map(S, R, D, water):
                  (f"{r.kmh:.0f} / {r.kmh_ideal:.0f} km/h", 0.615), (f"{r.s_per_tram:.0f}", 0.765), (P.pl_num(r.tram_h, 1), 0.855)]
         for t, x in cells:
             fig.text(x, yy, t, fontsize=8.4, color=P.INK)
-        fig.text(0.92, yy, {"przed światłami": "●", "łuk": "◐", "prosty odcinek": "○"}[r.cause], fontsize=8.4, color=P.INK2)
+        fig.text(0.92, yy, {"przed światłami": "●", "rozjazdy": "◆", "łuk": "◐", "prosty odcinek": "○"}[r.cause], fontsize=8.4, color=P.INK2)
     fig.text(0.06, y0 - 0.019 * 16 - 0.006,
-             "● przed światłami (dojazd do czerwonego, kolejka)   ◐ łuk (wolniej niż pozwala promień)   ○ prosty odcinek "
-             "(ograniczenie, rozjazdy, stan torów)", fontsize=7.6, color=P.INK2)
+             "● przed światłami (dojazd do czerwonego)   ◆ rozjazdy (poniżej 15 km/h)   ◐ łuk   "
+             "○ prosty odcinek (ograniczenie, stan torów, ruch)", fontsize=7.6, color=P.INK2)
     P.footer(fig)
     P.save(fig, "10_wolna_jazda.png")
 
@@ -306,13 +328,13 @@ def run_curves(iv_sid, lo, hi):
     return out
 
 
-def stretches_along(g, thr=0.12):
-    s = pd.Series(g.slow_s.to_numpy()).rolling(5, center=True, min_periods=1).mean().to_numpy()
+def stretches_along(g, thr=0.12, col="slow_s", min_len=5):
+    s = pd.Series(g[col].to_numpy()).rolling(5, center=True, min_periods=1).mean().to_numpy()
     on = s > thr
     res = []
     for k in np.split(np.arange(len(on)), np.flatnonzero(np.diff(on.astype(int)) != 0) + 1):
-        if on[k[0]] and len(k) >= 5:
-            res.append((k[0], k[-1], g.slow_s.to_numpy()[k].sum()))
+        if on[k[0]] and len(k) >= min_len:
+            res.append((k[0], k[-1], g[col].to_numpy()[k].sum()))
     return sorted(res, key=lambda r: -r[2])
 
 
@@ -358,14 +380,37 @@ def fig_profile(R, iv, obs, st, title, line, a, b, fname):
         ax.annotate(f"−{lost:.0f} s", (xc, (v_move[k] + g.v_ideal.iat[k]) / 2), xytext=(xc, 56), fontsize=9.5, fontweight=700,
                     color=C_SLOW, ha="center", va="bottom", arrowprops=dict(arrowstyle="-", color=C_SLOW, lw=0.7), zorder=6,
                     bbox=dict(boxstyle="round,pad=0.15", fc=P.BG, ec="none"))
+    # switch / crossing zones: 15 km/h hard limit
+    zz = g.sw_zone.fillna(False).to_numpy(bool)
+    for k in np.split(np.arange(len(zz)), np.flatnonzero(np.diff(zz.astype(int)) != 0) + 1):
+        if zz[k[0]]:
+            ax.axvspan(x.iat[k[0]] - BIN / 2000, x.iat[k[-1]] + BIN / 2000, ymax=SW_KMH / ymax, color=C_SW, alpha=.13, lw=0, zorder=1)
+    for kind, mk, col in (("s", "^", C_SW), ("x", "X", C_X)):
+        q = g.sw_node == kind
+        ax.plot(x[q], np.full(q.sum(), 2.2), ls="none", marker=mk, ms=5.5, mfc=col, mec=P.INK, mew=0.5, zorder=6)
+    # standing at lights / in queues (time, not visible as distance): label where it piles up
+    for s0, s1, st_s in stretches_along(g, 0.12, "t_line_run", 1)[:7]:
+        if st_s < 3:
+            continue
+        xc = x.iat[s0 + int(np.argmax(g.t_line_run.to_numpy()[s0:s1 + 1]))]
+        ax.annotate(f"stoi {st_s:.0f} s", (xc, 7), xytext=(xc, 18), fontsize=8.5, fontweight=700, color=C_SIG, ha="center",
+                    va="bottom", arrowprops=dict(arrowstyle="-|>", color=C_SIG, lw=0.8, mutation_scale=7), zorder=7,
+                    bbox=dict(boxstyle="round,pad=0.15", fc=P.BG, ec="none"))
     ax.set_ylim(0, ymax); ax.set_xlim(0, x.iat[-1])
     ax.set_ylabel("km/h"); ax.grid(axis="y", color=P.RULE, lw=0.6)
     ax.tick_params(labelbottom=False)
     for s_ in ("top", "right"):
         ax.spines[s_].set_visible(False)
-    ax.legend(loc="upper left", fontsize=8, frameon=False, ncol=3, bbox_to_anchor=(0, -0.01))
+    from matplotlib.lines import Line2D
+    from matplotlib.patches import Patch
+    h_, l_ = ax.get_legend_handles_labels()
+    h_ += [Patch(color=C_SW, alpha=.25, lw=0), Line2D([], [], ls="none", marker="^", ms=5.5, mfc=C_SW, mec=P.INK, mew=.5),
+           Line2D([], [], ls="none", marker="X", ms=5.5, mfc=C_X, mec=P.INK, mew=.5),
+           Line2D([], [], ls="none", marker="$\\downarrow$", ms=7, color=C_SIG)]
+    l_ += [f"limit {SW_KMH} km/h ({SW_BEFORE_M} m przed – {SW_AFTER_M} m za)", "rozjazd", "krzyżak", "stoi: czas postoju na światłach / w korku"]
+    ax.legend(h_, l_, loc="upper left", fontsize=8, frameon=False, ncol=4, bbox_to_anchor=(0, -0.01))
     # cumulative time lost vs ideal
-    ax2 = fig.add_axes([0.07, 0.125, 0.88, 0.25])
+    ax2 = fig.add_axes([0.07, 0.15, 0.88, 0.21])
     parts = [("postoje na przystankach", g.t_plat_run, C_DWELL), ("hamowanie i ruszanie przy przystankach", g.stopz_s, C_STOPZ),
              ("światła i korki (stanie)", g.t_line_run, C_SIG), ("wolna jazda", g.slow_s, C_SLOW)]
     base = np.zeros(len(g))
@@ -381,8 +426,9 @@ def fig_profile(R, iv, obs, st, title, line, a, b, fname):
     for s_ in ("top", "right"):
         ax2.spines[s_].set_visible(False)
     ax2.legend(loc="upper left", fontsize=8, frameon=False)
-    fig.text(0.07, 0.012, "Szare linie: pojedyncze przejazdy (co czwarty). Dolny wykres: ile średni tramwaj traci względem wzorca, "
-             "narastająco — stromy przyrost = tu ucieka czas.\n" + P.FOOT.split("\n")[0], fontsize=7.4, color=P.MUTED, va="bottom",
+    fig.text(0.07, 0.012, "Szare linie: pojedyncze przejazdy (co czwarty). Czarna linia liczy też postoje (prędkość = odcinek / cały czas na nim), "
+             "a etykiety „stoi” podają ich czas.\nDolny wykres: ile średni tramwaj traci względem wzorca, narastająco — "
+             "stromy przyrost = tu ucieka czas (także na światłach).\n" + P.FOOT.split("\n")[0], fontsize=7.4, color=P.MUTED, va="bottom",
              linespacing=1.4)
     P.save(fig, fname)
 

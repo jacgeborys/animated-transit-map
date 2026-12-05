@@ -111,7 +111,8 @@ Rondo Radosława 20 s vs 40 s.
 (passenger-h/day, s per passenger, per year, PLN at 25 zł/h), 03 one card per top-16 junction (zoomed diagram over OSM streets +
 movement table), 04 corridor ranking (min/km split), 05 speed strips per corridor from the city-centre end, 06 hour × distance
 grids (Puławska, Grójecka, Targowa, Al. Solidarności, Marszałkowska, Sobieskiego, Światowida), 07 morning-peak speed map,
-08 capacity vs speed, 09 near-side stops (dwell vs comparison, signal wait per tram). Graded colours use a yellow → orange → pink → red → burgundy ramp (red = worse); fonts Montserrat + Inter.
+08 capacity vs speed, 09 near-side stops (dwell vs comparison, signal wait per tram; grey = ESTIMATED normal dwell: solid =
+neighbouring post of the same stop without lights, hatched = similarly busy stops without lights; zero axis drawn). Graded colours use a yellow → orange → pink → red → burgundy ramp (red = worse); fonts Montserrat + Inter.
 Yearly figures = day × 250 working days (assumption, like the load factor).
 - 01 is zoomed to the ten costliest junctions; teal arrows A–D = smoothest busy movements through *road* junctions
   (`corridors.py` → `best_arrows`: ≥ `BEST_MIN_TRAMS` 250 trams/day, least waiting, one per junction; pedestrian
@@ -129,23 +130,37 @@ Yearly figures = day × 250 working days (assumption, like the load factor).
 - **Ideal run** per shape (10 m bins): stops only at platforms (perfect signal priority), ≤ `IDEAL_VMAX_KMH` 50, accel/brake
   `IDEAL_ACC/DEC` 1.0 m/s², curves ≤ √(`IDEAL_LAT` 0.6 × radius) from the shape's heading change over 40 m. All ASSUMPTIONS
   in `ta_config.py`. (0.8 m/s² made the stop zones come out faster than ideal → real trams brake/accelerate ≥ 1 m/s².)
+  **Switches / track crossings ("rozjazdy", "krzyżaki")**: hard limit 15 km/h from 3 m before to 30 m after (rule from a tram
+  professional; `switches.py` SW_*). Sources: OSM nodes `railway=switch|railway_crossing` on `railway=tram` ways
+  (`fetch_switches.py` → `_cache/switches.json`, 1,027 nodes) + branch/crossing points of the OSM tram tracks in
+  `D:\QGIS\osm_basemap\warsawailways.gpkg` with no tagged node within 15 m (OSM tagging covers only ~77 %; every such point has
+  ≥ 3 track arms within 12 m, i.e. real). Assigned to a shape within 4 m and ≤ 1 m farther than the nearest shape (other
+  direction's track is ~3.5 m away). On routes: 358 tagged switches, 218 crossings, 197 untagged switches. Check them on
+  `py -3.11 switches.py` → `_output/switches_map_<date>.html`. Real moving speed in the zones: median 17.6 km/h vs 32 elsewhere
+  (10 s GPS blends the 33 m zone with its surroundings) — consistent with the limit.
 - **Real run**: every GPS interval's time spread over the bins it covers, pooled over all trips of the shape → per bin and tram:
   moving time (pooled pace — robust to GPS jitter; single-run 25 m speeds spike to 70+ km/h), platform dwell, standing elsewhere.
 - Gap to ideal = dwell + standing elsewhere + moving excess; moving excess = **slow running** outside ±`STOP_ZONE_M` 100 m of a
   platform, "braking / pulling away" inside (10 s GPS smears part of the dwell into moving there, so it is not ranked).
 - **Ranking**: slow-running bins pooled on 20 m directional cells; slow cell = moving speed < 80 % of ideal and ≥ 0.3 s/tram;
   neighbours → stretches ≥ 60 m. Cause hint: signal node ≤ 80 m ahead = "przed światłami" (crawl to a red / queue — partly also
-  stand-still smeared by 10 s GPS), curve-limited ideal = "łuk", else "prosty odcinek" (restriction, switches, track, traffic).
+  stand-still smeared by 10 s GPS), switch zone = "rozjazdy" (slower than even 15 km/h; none in the top list), curve-limited ideal = "łuk", else "prosty
+  odcinek" (restriction, track, traffic).
 - **Profiles** (`SECTIONS` + the 4 worst stretches): x = distance (stops/dips stay at the same place for every run, so many runs
   overlay; on a time axis each run would be stretched differently). Top: grey single runs, black = average run incl. stops,
   pink = average moving speed, dashed teal = ideal. Bottom: cumulative loss vs ideal split dwell / stop zones / lights / slow
-  running — a steep rise = where time goes; the end values add up to real − ideal.
+  running — a steep rise = where time goes; the end values add up to real − ideal. Standing at lights is time, not distance:
+  the black line includes it (speed = 10 m / all time spent there) and "stoi N s" labels mark where it piles up (≥ 3 s/tram).
+  Blue bands = switch zones (15 km/h), ▲ switch, ✕ crossing.
 
-Findings 24.11.2026: slow running outside stop zones ≈ 425 tram-h/day, as much as standing at lights/queues (415 h).
+Findings 24.11.2026: slow running outside stop zones ≈ 295 tram-h/day (425 before the switch limit; the difference sat in
+junction throats), vs standing at lights/queues 415 h. Top of the ranking unchanged: Dywizjonu 303, Al. Jerozolimskie overpass,
+Most Gdański.
 Worst: Puławska S at Rakowiecka (18 km/h, 38 s/tram), **Dywizjonu 303 W Koło → Marynin** (800 m at 22 km/h on a straight,
 71 s/tram — looks like a restriction), Pułkowa / Al. Wittek (lines 2 6 17), Targowa at Dw. Wileński, **Most Gdański both ways at
 20 km/h** (restriction), **Al. Jerozolimskie W: overpass west of the Most Poniatowskiego stop** (500 m at 28 km/h, −29 s/tram on
-line 7; the bridge itself is fast, ~45 km/h). Line 7 Rondo Waszyngtona → Dw. Centralny: 9:29 real vs 5:46 ideal.
+line 7; the bridge itself is fast, ~45 km/h). Line 7 Rondo Waszyngtona → Dw. Centralny: 9:29 real vs 6:28 ideal (5:46 before
+the switch limit).
 
 ## Next
 Buses through the same pipeline; a full week incl. Saturday; before/after around a junction retune; ZTM stop-level
