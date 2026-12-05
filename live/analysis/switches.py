@@ -29,6 +29,10 @@ import ta_config as C
 TRACKS = r"D:\QGIS\osm_basemap\warsaw\railways.gpkg"
 SW_BEFORE_M, SW_AFTER_M, SW_KMH = 3, 30, 15
 SW_SNAP_M = 4.0
+# Manual removals (lat, lon, why) - any switch / crossing within 15 m is dropped. Add field-checked cases here.
+EXCLUDE = [
+    (52.23226, 21.02324, "Al. Jerozolimskie by Muzeum Narodowe: switch gone (local check 12.2026); only in the Aug basemap geometry"),
+]
 
 
 def _geometric(tagged):
@@ -68,7 +72,12 @@ def load_switches():
     p = gpd.GeoSeries(gpd.points_from_xy([e["lon"] for e in d], [e["lat"] for e in d]), crs=4326).to_crs(C.CRS)
     tagged = pd.DataFrame({"x": p.x.round(1), "y": p.y.round(1), "kind": [e["tags"]["railway"] for e in d],
                            "src": "tagged", "osm_id": [e["id"] for e in d]})
-    return pd.concat([tagged, _geometric(tagged)], ignore_index=True)
+    SW = pd.concat([tagged, _geometric(tagged)], ignore_index=True)
+    if EXCLUDE:
+        ex = gpd.GeoSeries(gpd.points_from_xy([e[1] for e in EXCLUDE], [e[0] for e in EXCLUDE]), crs=4326).to_crs(C.CRS)
+        d = np.min(np.hypot(SW.x.to_numpy()[:, None] - ex.x.to_numpy()[None, :], SW.y.to_numpy()[:, None] - ex.y.to_numpy()[None, :]), axis=1)
+        SW = SW[d > 15].reset_index(drop=True)
+    return SW
 
 
 def switch_positions(SW, geoms, shape_ids):
