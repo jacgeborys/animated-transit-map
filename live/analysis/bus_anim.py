@@ -3,10 +3,11 @@ Bus step 5 — animation: how stuck the buses are, through the day (run with TA_
 
   * the bus network = 80 m directional cells (same as the congestion map), drawn along the real bus path,
     offset to the right-hand side so both directions show
-  * every frame = a rolling 15-minute window (frames every STEP_MIN minutes)
-  * line width = buses through the cell in the window; colour = speed WITHOUT platform dwell relative to the
-    cell's own free flow (mean pace of its 2nd-4th fastest hours, as in bus_corridors.py), 5 fixed classes
-  * cells with < MIN_BUSES in the window stay grey (no data is not free flow)
+  * every frame = a Gaussian-weighted window CENTRED on the clock (sigma SIGMA_MIN = 15 min, +-45 min, ~1 h):
+    each bus fades in and out of a stretch's average instead of jumping in/out at a window edge
+  * colour = speed WITHOUT platform dwell relative to the pooled stretch's free flow, continuous ramp;
+    when too few buses pass to measure, the last measured colour is HELD for up to HOLD_MIN, then grey
+  * line width = buses per hour (same smoothing)
   * bottom strip: buses "standing in traffic" city-wide = excess time vs free flow per minute / 60
 
 Output: _output/bus/anim/autobusy_korki_<view>.mp4 (+ stills with --stills)
@@ -18,6 +19,7 @@ import json
 
 import numpy as np
 from scipy import sparse
+from scipy.ndimage import convolve1d
 import pandas as pd
 import shapely
 import matplotlib
@@ -34,10 +36,12 @@ import pngs as P
 from pngs import BG, INK, INK2, MUTED, RULE, NET, WATER, HEAD
 
 CELL = 80
-WINDOW_MIN = 30
+SIGMA_MIN = 15                 # Gaussian time weighting (min); kernel +-KH_MIN -> effectively ~1 h
+KH_MIN = 45
+HOLD_MIN = 60                   # keep the last measured colour this long when no bus passes
 STEP_MIN = 1
 T0, T1 = 5 * 60, 23 * 60
-MIN_BUSES = 2                  # buses in the 30-min window for a colour (4 hid streets with 4-6 buses/h, e.g. Okopowa)
+MIN_BUSES_H = 3                # smoothed buses/hour needed to MEASURE a colour (below: hold the last one)
 MIN_TRIPS_DAY = 40
 REF_MIN_DM = 600               # bus-metres an hour needs on the pooled ~240 m stretch to count for free flow (~2.5 buses)
 MAX_KMH = 90                   # GPS jump filter (was dm < 300 m: dropped 11 % of the distance, mostly normal 30-50 km/h driving)
@@ -51,7 +55,7 @@ RATIO_NORM = Normalize(0.2, 1.0)
 RAMP_STUCK = LinearSegmentedColormap.from_list("stuck", ["#2a0b4f", "#5b1a8e", "#a1258f", "#e0435e", "#f7883a", "#fde36a"])
 # line width (points) = LW_0 + LW_K * buses^LW_P (capped at LW_CAP): exponent > 0.5 -> few buses = hairline,
 # busy trunks swell
-LW_0, LW_K, LW_P, LW_CAP = 0.25, 0.28, 0.75, 120
+LW_0, LW_K, LW_P, LW_CAP = 0.25, 0.166, 0.75, 240     # buses per HOUR
 NODATA = "#b9b9b5"
 # frame colours (grey background)
 A_BG, A_NET, A_WATER, A_RULE = "#c6c6c2", "#d9d9d5", "#a9bac6", "#b4b4b0"
@@ -127,7 +131,7 @@ def prepare():
     cells["ref_pace"] = ref
     print(f"{nc:,} cells with >= {MIN_TRIPS_DAY} buses/day, {np.isfinite(ref).sum():,} with a free-flow reference")
 
-    mins = np.arange(T0 - WINDOW_MIN, T1 + 1)
+    mins = np.arange(T0 - KH_MIN, T1 + KH_MIN + 1)
     S = S[(S.minute >= mins[0]) & (S.minute <= mins[-1])]
     mi = (S.minute - mins[0]).to_numpy()
     nm = len(mins)
@@ -154,20 +158,27 @@ def prepare():
         p = p[p.shape_id == sid]
         hh = np.radians(p.heading.to_numpy())
         paths[cells.k[cell]] = np.column_stack([p.x.to_numpy() + np.cos(hh) * OFFSET_M, p.y.to_numpy() - np.sin(hh) * OFFSET_M])
-    return cells, mins, DMs, DTs, NBs, EX, paths, rps
+    f32 = lambda a: np.asarray(a, dtype=np.float32)
+    return cells, mins, f32(DMs), f32(DTs), f32(NBs), f32(EX), paths, rps
 
 
-def window(A, i):
-    """Rolling sum over the WINDOW_MIN minutes ending at column i (inclusive)."""
-    return A[:, i - WINDOW_MIN + 1: i + 1].sum(1)
+def kernel():
+    t = np.arange(-KH_MIN, KH_MIN + 1)
+    w = np.exp(-0.5 * (t / SIGMA_MIN) ** 2)
+    return (w / w.sum()).astype(np.float32)
 
 
-def frame_state(DM, DT, NB, RP, i):
-    dm, dt, nb = window(DM, i), window(DT, i), window(NB, i)
-    rp = RP                                                                 # free-flow pace of the pooled stretch
-    ok = (nb >= MIN_BUSES) & (dt >= 20) & (dm > 0) & np.isfinite(rp)
-    ratio = np.where(ok, (dm / np.maximum(dt, 1e-9)) * rp, np.nan)       # speed / free-flow speed
-    return ratio, nb
+def all_frames(DM, DT, NB, RP, mins):
+    """Smoothed ratio (held between buses) and buses/hour for every frame minute T0..T1: arrays (cells, frames)."""
+    k = kernel()
+    sm = lambda A: convolve1d(A, k, axis=1, mode="constant")
+    dm, dt, nbh = sm(DM), sm(DT), sm(NB) * 60                              # nbh = weighted buses per hour
+    f = (mins >= T0) & (mins <= T1)
+    dm, dt, nbh = dm[:, f], dt[:, f], nbh[:, f]
+    ok = (nbh >= MIN_BUSES_H) & (dt > 0) & (dm > 0) & np.isfinite(RP)[:, None]
+    ratio = np.where(ok, dm / np.maximum(dt, 1e-9) * np.nan_to_num(RP)[:, None], np.nan).astype(np.float32)
+    ratio = pd.DataFrame(ratio.T).ffill(limit=HOLD_MIN).to_numpy().T       # hold the last measured colour
+    return ratio, nbh, mins[f]
 
 
 def main():
@@ -183,7 +194,10 @@ def main():
 
     # network-wide: buses 'standing' in traffic = excess s vs free flow per minute / 60
     stuck = EX.sum(0) / 60                       # signed sum: random +- noise cancels, real delay stays
-    stuck_s = pd.Series(stuck).rolling(WINDOW_MIN, min_periods=1).mean().to_numpy()
+    stuck_s = np.convolve(stuck, kernel(), mode="same")
+    R, NBH, fmins = all_frames(DM, DT, NB, RP, mins)
+    stuck_f = stuck_s[(mins >= T0) & (mins <= T1)]
+    print(f"frames {len(fmins)}, coloured cells at 8:00: {np.isfinite(R[:, 180]).sum():,}")
 
     if VIEWS[a.view]:
         cx, cy, half = VIEWS[a.view]
@@ -201,7 +215,7 @@ def main():
     fig.text(0.06, 0.965, "Autobusy w korkach:\njeden dzień w Warszawie", fontsize=24, fontweight=800, family=HEAD,
              va="top", color=INK, linespacing=1.1)
     fig.text(0.06, 0.857, "Kolor = prędkość autobusu w porównaniu z jazdą bez korków w tym samym miejscu\n"
-             "(bez postojów na przystankach). Grubość = liczba autobusów w ostatnich 30 minutach.",
+             "(bez postojów na przystankach), wygładzona w oknie ok. 1 godziny. Grubość = autobusy na godzinę.",
              fontsize=10.5, color=INK2, va="top", linespacing=1.45)
     cb = fig.add_axes([0.06, 0.776, 0.40, 0.009])
     cb.imshow(np.linspace(0, 1, 256)[None, :], aspect="auto", cmap=RAMP_STUCK, extent=[0.2, 1.0, 0, 1])
@@ -211,8 +225,8 @@ def main():
     for sp in cb.spines.values():
         sp.set_visible(False)
     cb.set_title("prędkość wobec jazdy bez korków (ciemne = stoi)", fontsize=8.6, color=INK2, loc="left", pad=3)
-    fig.text(0.56, 0.797, "autobusów w ostatnich 30 min", fontsize=8.6, color=INK2, va="center")
-    for j, n in enumerate((5, 20, 60)):                                   # width key
+    fig.text(0.56, 0.797, "autobusów na godzinę", fontsize=8.6, color=INK2, va="center")
+    for j, n in enumerate((10, 40, 120)):                                   # width key
         x = 0.56 + j * 0.13
         w = width(n) * lw_scale
         fig.add_artist(plt.Line2D([x, x + 0.04], [0.78, 0.78], lw=w, color="#6f706c", solid_capstyle="butt",
@@ -231,13 +245,12 @@ def main():
     ax.set_xlim(bounds[0], bounds[2]); ax.set_ylim(bounds[1], bounds[3])
 
     sx = fig.add_axes([0.08, 0.065, 0.86, 0.075])
-    tt = mins / 60
-    m = (mins >= T0)
-    sx.fill_between(tt[m], stuck_s[m], color="#b59ac4", lw=0)
-    sx.plot(tt[m], stuck_s[m], color="#5b1a8e", lw=1.2)
+    tt = fmins / 60
+    sx.fill_between(tt, stuck_f, color="#b59ac4", lw=0)
+    sx.plot(tt, stuck_f, color="#5b1a8e", lw=1.2)
     cur = sx.axvline(T0 / 60, color=INK, lw=1.2)
     dot, = sx.plot([], [], "o", color=INK, ms=4)
-    sx.set_xlim(T0 / 60, T1 / 60); sx.set_ylim(0, stuck_s[m].max() * 1.15)
+    sx.set_xlim(T0 / 60, T1 / 60); sx.set_ylim(0, stuck_f.max() * 1.15)
     sx.set_xticks(range(6, 24, 2)); sx.set_xticklabels([f"{h}:00" for h in range(6, 24, 2)], fontsize=8)
     sx.tick_params(axis="y", labelsize=7.5, length=0); sx.tick_params(axis="x", length=0)
     for s in sx.spines.values():
@@ -251,17 +264,16 @@ def main():
     nodata = np.array(matplotlib.colors.to_rgba(NODATA))
 
     def draw(i):
-        ratio, nb = frame_state(DM, DT, NB, RP, i)
-        ratio, nb = ratio[idx], nb[idx]
+        ratio, nb = R[idx, i], NBH[idx, i]
         has = ~np.isnan(ratio)
         col = np.where(has[:, None], RAMP_STUCK(RATIO_NORM(np.clip(np.nan_to_num(ratio, nan=1), 0.2, 1.0))), nodata)
         lw = np.where(has, width(nb) * lw_scale, 0.3 * lw_scale)
         # grey first, then thick before thin (busy trunks under the side streets), stuck last on top
         order = np.lexsort((-np.nan_to_num(ratio, nan=2), has))
         lc.set_segments([segs[j] for j in order]); lc.set_color(col[order]); lc.set_linewidth(lw[order])
-        t = mins[i]
+        t = fmins[i]
         clock.set_text(f"{t // 60}:{t % 60:02d}")
-        cur.set_xdata([t / 60, t / 60]); dot.set_data([t / 60], [stuck_s[i]])
+        cur.set_xdata([t / 60, t / 60]); dot.set_data([t / 60], [stuck_f[i]])
         return lc, clock, cur, dot
 
     outdir = C.OUT / "anim"
@@ -269,12 +281,12 @@ def main():
     if a.stills:
         for s in a.stills.split(","):
             h, mm = map(int, s.split(":"))
-            i = int(np.flatnonzero(mins == h * 60 + mm)[0])
+            i = int(np.flatnonzero(fmins == h * 60 + mm)[0])
             draw(i)
             f = outdir / f"still_{a.view}_{h:02d}{mm:02d}.png"
             fig.savefig(f, dpi=135, facecolor=A_BG); print("  ", f.name)
         return
-    frames = [int(np.flatnonzero(mins == t)[0]) for t in range(T0, T1 + 1, STEP_MIN)]
+    frames = [int(np.flatnonzero(fmins == t)[0]) for t in range(T0, T1 + 1, STEP_MIN)]
     plt.rcParams["animation.ffmpeg_path"] = FFMPEG
     writer = animation.FFMpegWriter(fps=FPS, codec="libx264", bitrate=6000, extra_args=["-pix_fmt", "yuv420p"])
     out = outdir / f"autobusy_korki_{a.view}.mp4"

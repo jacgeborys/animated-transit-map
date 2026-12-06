@@ -217,11 +217,16 @@ Bash: `TA_MODE=bus py -3.11 <script>`; PowerShell: `$env:TA_MODE='bus'; py -3.11
   it covers (its own shape; 34 M pieces) -> per 80 m directional cell and minute: distance, time, bus passages
   (interval midpoints alone left most cells empty). Cells with >= 40 buses/day are pooled with their neighbours along
   the routes (~240 m, sparse adjacency W). Free flow = 2nd-4th fastest hours of the POOLED stretch among hours with
-  >= 600 bus-metres (`REF_MIN_DM`) -> 30k of 36k cells drawn. Frame = rolling 30 min, every 1 min, 5:00-23:00 at
-  30 fps (1,081 frames, 36 s). Colour = speed / free-flow speed, continuous ramp 20-100 %, deep violet -> purple ->
+  >= 600 bus-metres (`REF_MIN_DM`) -> 30k of 36k cells drawn. Frame every 1 min, 5:00-23:00 at 30 fps (1,081 frames,
+  36 s). **Time smoothing (7.12)**: Gaussian weights centred on the clock (sigma 15 min, +-45 min, ~1 h) instead of a
+  hard trailing 30-min window — a bus fades in/out of a stretch's average instead of flipping it at a window edge, and
+  the 8:00 peak shows at 8:00 (a trailing 1 h window would lag 30 min). A colour is measured with >= 3 smoothed
+  buses/hour (`MIN_BUSES_H`); below that the last measured colour is HELD up to 60 min (`HOLD_MIN`), then grey.
+  Flicker per minute, old -> new: mean colour change 0.94 -> 0.29 pp, jumps > 5 pp 5.4 % -> 0.1 % of stretches,
+  grey<->colour switches 1.7 % -> 0.1 %; coloured share 71 -> 79 %. Trade-off: 10-15 min incidents get spread over ~1 h. Colour = speed / free-flow speed, continuous ramp 20-100 %, deep violet -> purple ->
   magenta -> red -> orange -> yellow on a grey background (lightness rises monotonically, L* 11 -> 90, also under
-  protan/deutan/tritan simulation - colour-blind safe). Width (pt) = 0.25 + 0.28 * buses^0.75 (cap 120): hairline
-  for a few buses, trunks swell. Colour shown with >= 2 buses in the window. Directions offset 14 m.
+  protan/deutan/tritan simulation - colour-blind safe). Width (pt) = 0.25 + 0.166 * (buses/hour)^0.75 (cap 240):
+  hairline for a few buses, trunks swell. Directions offset 14 m.
   Bottom strip = city-wide buses "standing in traffic" = SIGNED sum of excess s per minute / 60 (clipping per
   cell-minute summed noise: ~2x too high). 24.11: ~330 at 8:00 and 16:30, ~90 at noon.
   **Gaps fixed 6.12** (Okopowa, Al. Solidarnosci/W-Z bridge were missing): (1) free flow per 80 m cell needed
