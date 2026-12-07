@@ -527,14 +527,15 @@ def main():
             for _ in range(2):
                 rs, gs = Wn @ rs, Wn @ gs
             gs, rs = gs[idx], rs[idx]
+            gs = gs * np.clip(np.sqrt(nb / 40), 0.5, 1.0)                  # quiet side streets glow less than trunks
             show = np.flatnonzero((gs > 0.04) & ~cl)
             show = show[np.argsort(gs[show])]                               # strongest glow drawn last
             gcol = RAMP_STUCK(RATIO_NORM(np.clip(rs[show], 0.2, 1.0)))[:, :3]
-            for lcx, a, wmul, wadd in ((lcg_out, 0.13, 4.5, 4.0), (lcg, 0.30, 2.4, 2.0)):
+            for lcx, a, wmul, wadd in ((lcg_out, 0.14, 3.2, 2.0), (lcg, 0.32, 1.9, 1.2)):
                 aa = (a * gs[show])[:, None]
                 lcx.set_segments([segs[j] for j in show])
                 lcx.set_color(np.c_[bg_rgb * (1 - aa) + gcol * aa, np.ones(len(show))])
-                lcx.set_linewidth(np.maximum(lw[show], 1.0) * wmul + wadd)
+                lcx.set_linewidth(np.maximum(lw[show], 0.6) * wmul + wadd)  # halo scales with the line
         t = fmins[i]
         clock.set_text(f"{t // 60}:{t % 60:02d}")
         cur.set_xdata([t / 60, t / 60]); dot.set_data([t / 60], [stuck_f[i]])
