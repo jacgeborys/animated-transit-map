@@ -72,7 +72,7 @@ THEME = os.environ.get("TA_THEME", "grey").lower()
 DARK = THEME == "dark"
 SUFFIX = "_dark" if DARK else ""
 K_WKEY, K_FOOT, K_FILL, K_LINE, K_CB = "#6f706c", "#5d5e5a", "#b59ac4", "#5b1a8e", "prędkość wobec jazdy bez korków (ciemne = stoi)"
-GLOW_BELOW = 0.55                                   # dark theme: halo under stretches slower than 55 % of free flow
+GLOW_FROM = 0.75                                    # dark theme: glow starts below 75 % of free flow, full at 25 %
 if DARK:
     # lightness RISES towards "stuck" (index 0 = stuck, as for the grey ramp): pale yellow ... deep indigo
     RAMP_STUCK = LinearSegmentedColormap.from_list("stuck_dark", ["#fff3c4", "#ffd35a", "#fb8a3c", "#e8475c", "#b02f8a",
@@ -473,8 +473,12 @@ def main():
     draw_roads(ax, bounds)
     segs = [p for p, k in zip(paths, keep) if k]
     idx = np.flatnonzero(keep)
-    lcg = LineCollection([], capstyle="round", zorder=2.9)                # dark theme: glow under the jams
-    ax.add_collection(lcg)
+    lcg_out = LineCollection([], capstyle="round", zorder=2.8)            # dark theme: wide faint bloom ...
+    lcg = LineCollection([], capstyle="round", zorder=2.9)                # ... and inner glow, under the lines
+    ax.add_collection(lcg_out); ax.add_collection(lcg)
+    bg_rgb = np.array(matplotlib.colors.to_rgb(A_BG))
+    deg = np.asarray(W.sum(1)).ravel()
+    Wn = sparse.diags((1 / deg).astype(np.float32)) @ W                  # row-normalised: average over route neighbours
     lc = LineCollection(segs, linewidths=0.5, colors=NODATA, capstyle="butt", zorder=3)
     ax.add_collection(lc)
     lcc = LineCollection([], linewidths=1.6 * lw_scale, colors=CLOSED_COL, capstyle="butt", zorder=4)
@@ -513,13 +517,28 @@ def main():
         order = np.lexsort((-np.nan_to_num(ratio, nan=2), has))
         lc.set_segments([segs[j] for j in order]); lc.set_color(col[order]); lc.set_linewidth(lw[order])
         if DARK:
-            hot = np.flatnonzero(has & ~cl & (np.nan_to_num(ratio, nan=1) < GLOW_BELOW))
-            gc_ = col[hot].copy(); gc_[:, 3] = 0.22
-            lcg.set_segments([segs[j] for j in hot]); lcg.set_color(gc_); lcg.set_linewidth(lw[hot] * 2.6 + 1.5)
+            # continuous glow: strength rises smoothly as speed drops (no threshold), strength AND colour are averaged
+            # along the route (2 passes over the pooled neighbours, ~ +-240 m), drawn OPAQUE as colour pre-mixed with
+            # the background so overlapping halos of neighbouring cells don't stack into beads
+            rf = np.nan_to_num(R[:, i].astype(np.float32), nan=1.0)
+            rf[CL[:, i]] = 1.0
+            g = np.clip((GLOW_FROM - rf) / (GLOW_FROM - 0.25), 0, 1)
+            rs, gs = rf, g
+            for _ in range(2):
+                rs, gs = Wn @ rs, Wn @ gs
+            gs, rs = gs[idx], rs[idx]
+            show = np.flatnonzero((gs > 0.04) & ~cl)
+            show = show[np.argsort(gs[show])]                               # strongest glow drawn last
+            gcol = RAMP_STUCK(RATIO_NORM(np.clip(rs[show], 0.2, 1.0)))[:, :3]
+            for lcx, a, wmul, wadd in ((lcg_out, 0.13, 4.5, 4.0), (lcg, 0.30, 2.4, 2.0)):
+                aa = (a * gs[show])[:, None]
+                lcx.set_segments([segs[j] for j in show])
+                lcx.set_color(np.c_[bg_rgb * (1 - aa) + gcol * aa, np.ones(len(show))])
+                lcx.set_linewidth(np.maximum(lw[show], 1.0) * wmul + wadd)
         t = fmins[i]
         clock.set_text(f"{t // 60}:{t % 60:02d}")
         cur.set_xdata([t / 60, t / 60]); dot.set_data([t / 60], [stuck_f[i]])
-        return lcg, lc, lcc, clock, cur, dot
+        return lcg_out, lcg, lc, lcc, clock, cur, dot
 
     outdir = C.OUT / "anim"
     outdir.mkdir(parents=True, exist_ok=True)
