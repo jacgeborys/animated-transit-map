@@ -71,9 +71,9 @@ A_BG, A_NET, A_WATER, A_RULE = "#c6c6c2", "#d9d9d5", "#a9bac6", "#b4b4b0"
 
 def width(nb):
     return LW_0 + LW_K * np.power(np.clip(nb, 0, LW_CAP), LW_P)
-AX_RATIO = 0.60 * 10 / (0.96 * 8)          # map axes height / width (figure 8 x 10 in)
-# view -> (centre x, centre y, half width m, line-width scale); "mid" = centre extended north to Most Grota
-VIEWS = {"centre": (637600, 487600, 4200, 1.0), "mid": (637600, 489040, 6473, 0.85), "city": None}
+AX_RATIO = 0.612 * 10 / (0.96 * 8)          # map axes height / width (figure 8 x 10 in)
+# view -> (centre x, centre y, half width m, line-width scale); "mid" = centre extended north past Most Grota
+VIEWS = {"centre": (637600, 487600, 4200, 1.0), "mid": (637600, 489140, 6471, 0.85), "city": None}
 
 
 def avail_bytes():
@@ -420,9 +420,9 @@ def main():
     fig = plt.figure(figsize=(8, 10), dpi=135, facecolor=A_BG)
     fig.text(0.06, 0.965, "Gdzie stoją\nwarszawskie autobusy", fontsize=24, fontweight=800, family=HEAD,
              va="top", color=INK, linespacing=1.1)
-    fig.text(0.06, 0.875, "Wtorek 24.11.2026, cała doba w 36 sekund.",
+    fig.text(0.06, 0.884, "Wtorek 24.11.2026, cała doba w 36 sekund.",
              fontsize=10.5, color=INK2, va="top")
-    cb = fig.add_axes([0.06, 0.801, 0.40, 0.009])
+    cb = fig.add_axes([0.06, 0.814, 0.40, 0.009])
     cb.imshow(np.linspace(0, 1, 256)[None, :], aspect="auto", cmap=RAMP_STUCK, extent=[0.2, 1.0, 0, 1])
     cb.set_yticks([]); cb.set_xticks([0.2, 0.4, 0.6, 0.8, 1.0])
     cb.set_xticklabels(["20%", "40%", "60%", "80%", "100%"], fontsize=8, color=INK2)
@@ -430,16 +430,16 @@ def main():
     for sp in cb.spines.values():
         sp.set_visible(False)
     cb.set_title("prędkość wobec jazdy bez korków (ciemne = stoi)", fontsize=8.6, color=INK2, loc="left", pad=3)
-    fig.text(0.56, 0.822, "autobusów na godzinę", fontsize=8.6, color=INK2, va="center")
+    fig.text(0.56, 0.835, "autobusów na godzinę", fontsize=8.6, color=INK2, va="center")
     for j, n in enumerate((10, 50, 150)):                                   # width key
         x = 0.56 + j * 0.13
         w = width(n) * lw_scale
-        fig.add_artist(plt.Line2D([x, x + 0.04], [0.805, 0.805], lw=w, color="#6f706c", solid_capstyle="butt",
+        fig.add_artist(plt.Line2D([x, x + 0.04], [0.818, 0.818], lw=w, color="#6f706c", solid_capstyle="butt",
                                   transform=fig.transFigure))
-        fig.text(x + 0.047, 0.805, f"{n}", fontsize=8.3, color=INK2, va="center")
+        fig.text(x + 0.047, 0.818, f"{n}", fontsize=8.3, color=INK2, va="center")
     clock = fig.text(0.94, 0.965, "", fontsize=30, fontweight=800, family=HEAD, ha="right", va="top", color=INK)
 
-    ax = fig.add_axes([0.02, 0.175, 0.96, 0.60]); ax.set_aspect("equal"); ax.axis("off"); ax.set_facecolor(A_BG)
+    ax = fig.add_axes([0.02, 0.175, 0.96, 0.612]); ax.set_aspect("equal"); ax.axis("off"); ax.set_facecolor(A_BG)
     if len(water):
         water.plot(ax=ax, color=A_WATER, linewidth=0, zorder=1)
     draw_roads(ax, bounds)
@@ -449,9 +449,9 @@ def main():
     ax.add_collection(lc)
     lcc = LineCollection([], linewidths=1.6 * lw_scale, colors=CLOSED_COL, capstyle="butt", zorder=4)
     ax.add_collection(lcc)
-    fig.add_artist(plt.Line2D([0.56, 0.60], [0.787, 0.787], lw=1.6, color=CLOSED_COL,
+    fig.add_artist(plt.Line2D([0.56, 0.60], [0.800, 0.800], lw=1.6, color=CLOSED_COL,
                               transform=fig.transFigure))
-    fig.text(0.607, 0.787, "brak autobusów mimo rozkładu (zamknięcie, objazd)", fontsize=8, color=INK2, va="center")
+    fig.text(0.607, 0.800, "brak autobusów mimo rozkładu (zamknięcie, objazd)", fontsize=8, color=INK2, va="center")
     ax.set_xlim(bounds[0], bounds[2]); ax.set_ylim(bounds[1], bounds[3])
 
     sx = fig.add_axes([0.08, 0.065, 0.86, 0.075])
