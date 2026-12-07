@@ -37,6 +37,7 @@ import matplotlib.patheffects
 import matplotlib.pyplot as plt
 from matplotlib import animation
 from matplotlib.collections import LineCollection, PolyCollection
+from matplotlib.colors import Normalize, LinearSegmentedColormap
 
 import ta_config as C
 import ta_common as T
@@ -57,6 +58,11 @@ W_PT = 0.30                    # band width (pt, centre view) per second lost pe
 W_CAP = 12                     # pt
 GAP_PT = 0.7                   # band starts this far from the track centreline
 COL_STOP, COL_SLOW = "#e8101a", "#1d5fe0"
+# a short intensity ramp per cause (not a full scale): bright -> deep as the loss per 100 m grows
+RAMP_STOP = LinearSegmentedColormap.from_list("stop", ["#ff3a2e", "#e8101a", "#a5000c", "#5c0006"])
+RAMP_SLOW = LinearSegmentedColormap.from_list("slow", ["#4f8dff", "#1d5fe0", "#0b2b86"])
+NORM_STOP, NORM_SLOW = Normalize(4, 40), Normalize(2, 12)                 # s per 100 m
+SMOOTH_PASSES = 2              # neighbour averaging (1/4, 1/2, 1/4) of the cell values along the route, per frame
 COL_NET = "#8d8e8a"
 # static labels: (text, x or junction name, y or None, label offset in points)
 LABELS = [("Most Gdański\n20 km/h zamiast 50", 637165, 490236, (28, 4)),
@@ -287,10 +293,12 @@ def main():
     fig.text(0.06, 0.848, "Strata czasu wobec jazdy w idealnych warunkach na danym odcinku "
              "(50 km/h, łuki, rozjazdy, hamowanie na przystankach).\nKażdy kierunek po swojej prawej stronie toru; "
              "grubość = sekundy straty na 100 m, na każdy tramwaj.", fontsize=8.4, color=INK2, va="top", linespacing=1.3)
-    for j, (col, lab) in enumerate([(COL_STOP, "zatrzymania: czerwone światła, hamowanie i ruszanie"),
-                                    (COL_SLOW, "wolna jazda: ograniczenia prędkości, wleczenie się")]):
+    for j, (ramp, lab) in enumerate([(RAMP_STOP, "zatrzymania: czerwone światła, hamowanie i ruszanie"),
+                                     (RAMP_SLOW, "wolna jazda: ograniczenia prędkości, wleczenie się")]):
         y = 0.808 - j * 0.019
-        fig.add_artist(plt.Line2D([0.06, 0.10], [y, y], lw=5, color=col, solid_capstyle="butt", transform=fig.transFigure))
+        for q in range(4):                                                  # light -> deep swatch
+            fig.add_artist(plt.Line2D([0.06 + q * 0.01, 0.07 + q * 0.01], [y, y], lw=5, color=ramp(q / 3),
+                                      solid_capstyle="butt", transform=fig.transFigure))
         fig.text(0.11, y, lab, fontsize=8.4, color=INK2, va="center")
     fig.text(0.66, 0.808, "s / 100 m", fontsize=8.4, color=INK2, va="center")
     for j, nn in enumerate((5, 10, 20)):
@@ -323,8 +331,9 @@ def main():
     pos = np.full(len(paths), -1); pos[idx] = np.arange(len(idx))
     prv, nxt = nbk[idx, 0], nbk[idx, 1]
     prv = np.where(prv >= 0, pos[np.maximum(prv, 0)], -1); nxt = np.where(nxt >= 0, pos[np.maximum(nxt, 0)], -1)
-    pc_slow = PolyCollection([], facecolors=COL_SLOW, edgecolors="none", zorder=4)
-    pc_stop = PolyCollection([], facecolors=COL_STOP, edgecolors="none", zorder=5)
+    # thin edge in the face colour closes the hairline seams between neighbouring cell polygons
+    pc_slow = PolyCollection([], linewidths=0.3, zorder=4)
+    pc_stop = PolyCollection([], linewidths=0.3, zorder=5)
     ax.add_collection(pc_slow); ax.add_collection(pc_stop)
     halo = [matplotlib.patheffects.withStroke(linewidth=2.6, foreground=A_BG)]
     for txt, x, y, (ox, oy) in LABELS:
@@ -358,7 +367,14 @@ def main():
         w0 = (wc + np.where(prv >= 0, wc[np.maximum(prv, 0)], wc)) / 2
         w1 = (wc + np.where(nxt >= 0, wc[np.maximum(nxt, 0)], wc)) / 2
         a, c, b = w0[pc_id], wc[pc_id], w1[pc_id]
-        return np.where(s_pt < 0.5, a + (c - a) * s_pt * 2, c + (b - c) * (s_pt - 0.5) * 2)
+        ease = lambda t: t * t * (3 - 2 * t)                                # smoothstep: no kinks at cell borders
+        return np.where(s_pt < 0.5, a + (c - a) * ease(s_pt * 2), c + (b - c) * ease((s_pt - 0.5) * 2))
+
+    def nsmooth(v):
+        for _ in range(SMOOTH_PASSES):
+            v = 0.25 * np.where(prv >= 0, v[np.maximum(prv, 0)], v) + 0.5 * v + \
+                0.25 * np.where(nxt >= 0, v[np.maximum(nxt, 0)], v)
+        return v
 
     def polys(inner_pt, outer_pt, wc):
         """Band between inner and outer offsets (pt, per point) on the right of travel; empty cells skipped."""
@@ -367,11 +383,16 @@ def main():
         return [np.concatenate([e_in[j], e_out[j][::-1]]) for j in np.flatnonzero(wc > 0.05)]
 
     def draw(i):
-        ws = taper(np.minimum(S_SLOW[idx, i].astype(np.float32) * W_PT, W_CAP) * sc)
-        wr = taper(np.minimum(S_STOP[idx, i].astype(np.float32) * W_PT, W_CAP) * sc)
+        vs = nsmooth(S_SLOW[idx, i].astype(np.float32))
+        vr = nsmooth(S_STOP[idx, i].astype(np.float32))
+        ws = taper(np.minimum(vs * W_PT, W_CAP) * sc)
+        wr = taper(np.minimum(vr * W_PT, W_CAP) * sc)
         cs = np.bincount(pc_id, ws, len(base)); cr = np.bincount(pc_id, wr, len(base))
         pc_slow.set_verts(polys(GAP_PT + 0 * ws, GAP_PT + ws, cs))
         pc_stop.set_verts(polys(GAP_PT + ws, GAP_PT + ws + wr, cr))
+        col_s, col_r = RAMP_SLOW(NORM_SLOW(vs[cs > 0.05])), RAMP_STOP(NORM_STOP(vr[cr > 0.05]))
+        pc_slow.set_facecolor(col_s); pc_slow.set_edgecolor(col_s)
+        pc_stop.set_facecolor(col_r); pc_stop.set_edgecolor(col_r)
         t = fmins[i]
         clock.set_text(f"{t // 60}:{t % 60:02d}")
         cur.set_xdata([t / 60, t / 60])
