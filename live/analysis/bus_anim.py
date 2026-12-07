@@ -34,7 +34,6 @@ from matplotlib.colors import Normalize, LinearSegmentedColormap
 
 import ta_config as C
 import ta_common as T
-assert C.MODE == "bus", "run with TA_MODE=bus"
 import pngs as P
 from pngs import BG, INK, INK2, MUTED, RULE, NET, WATER, HEAD
 
@@ -119,6 +118,42 @@ def expand(iv_c, sc_c, start, count, ckey):
             iv_c.trip.to_numpy()[rep])
 
 
+def pool_matrix(ckey, sh_codes, cells):
+    """Sparse (cell x cell) 0/1 matrix: each cell + its direct neighbours along any route (pooling ~3 cells)."""
+    nc = len(cells)
+    nsk = pd.Series(ckey).map(cells.k).to_numpy()
+    nxt_k, nxt_s = np.roll(nsk, -1), np.roll(sh_codes, -1)
+    e = (sh_codes == nxt_s) & ~np.isnan(nsk) & ~np.isnan(nxt_k) & (nsk != nxt_k)
+    i0, i1 = nsk[e].astype(np.int64), nxt_k[e].astype(np.int64)
+    W = sparse.coo_matrix((np.ones(2 * len(i0)), (np.r_[i0, i1], np.r_[i1, i0])), shape=(nc, nc)).tocsr()
+    W.data[:] = 1.0
+    return (W + sparse.identity(nc, format="csr")).astype(np.float32)
+
+
+def cell_paths(ns, ckey, cells, obs, good_drawn, offset=OFFSET_M):
+    """Geometry: each cell along its busiest shape's samples (+-1 sample so neighbouring cells join), offset right."""
+    runs = obs.groupby("shape_id").size()
+    ns["cell"], ns["runs"] = ckey, ns.shape_id.map(runs).to_numpy()
+    sel = ns[ns.cell.isin(good_drawn)]
+    best = sel.sort_values("runs", ascending=False).drop_duplicates("cell").set_index("cell").shape_id
+    sel = sel[sel.shape_id.to_numpy() == best.reindex(sel.cell).to_numpy()]
+    paths = [None] * len(cells)
+    long_before = 0
+    for (cell, sid), g in sel.groupby(["cell", "shape_id"]):
+        # a route can pass the same cell twice (suburban loop coming back along the same road): use only the longest
+        # contiguous run of its samples, or everything between the two visits gets drawn as this one cell (Zamienie)
+        ix = g.index.to_numpy()
+        rr = np.split(ix, np.flatnonzero(np.diff(ix) > 1) + 1)
+        long_before += len(rr) > 1
+        r = max(rr, key=len)
+        p = ns.loc[max(r[0] - 1, 0): r[-1] + 1]
+        p = p[p.shape_id == sid]
+        hh = np.radians(p.heading.to_numpy())
+        paths[cells.k[cell]] = np.column_stack([p.x.to_numpy() + np.cos(hh) * offset, p.y.to_numpy() - np.sin(hh) * offset])
+    print(f"cells visited twice by their route (loop): {long_before:,} -> drawn as the longest run only")
+    return paths
+
+
 def prepare():
     """Spread every non-dwell GPS interval over the 10 m network samples it covers (its own shape), so each 80 m
     directional cell gets the time actually spent in it; then per (cell, minute): distance, time, bus passages.
@@ -194,13 +229,7 @@ def prepare():
     gc.collect()
 
     # pool each cell with its neighbours along the bus routes (~240 m): 80 m alone is too noisy (single red lights)
-    nsk = pd.Series(ckey).map(cells.k).to_numpy()
-    nxt_k, nxt_s = np.roll(nsk, -1), np.roll(sh_codes, -1)
-    e = (sh_codes == nxt_s) & ~np.isnan(nsk) & ~np.isnan(nxt_k) & (nsk != nxt_k)
-    i0, i1 = nsk[e].astype(np.int64), nxt_k[e].astype(np.int64)
-    W = sparse.coo_matrix((np.ones(2 * len(i0)), (np.r_[i0, i1], np.r_[i1, i0])), shape=(nc, nc)).tocsr()
-    W.data[:] = 1.0
-    W = (W + sparse.identity(nc, format="csr")).astype(np.float32)
+    W = pool_matrix(ckey, sh_codes, cells)
 
     # free flow on the POOLED stretch: 2nd-4th fastest hours among hours with >= REF_MIN_BUSES buses (pooled average).
     # History: >= 60 s per 80 m cell alone dropped Okopowa / Al. Solidarnosci (faster = fewer seconds); then
@@ -222,27 +251,7 @@ def prepare():
     DM = (W @ DM).astype(np.float32); gc.collect()
     DT = (W @ DT).astype(np.float32); gc.collect()
 
-    # geometry: each cell along its busiest shape's samples (+-1 sample so neighbouring cells join)
-    good_drawn = cells.index[np.isfinite(rps)]
-    runs = obs.groupby("shape_id").size()
-    ns["cell"], ns["runs"] = ckey, ns.shape_id.map(runs).to_numpy()
-    sel = ns[ns.cell.isin(good_drawn)]
-    best = sel.sort_values("runs", ascending=False).drop_duplicates("cell").set_index("cell").shape_id
-    sel = sel[sel.shape_id.to_numpy() == best.reindex(sel.cell).to_numpy()]
-    paths = [None] * nc
-    long_before = 0
-    for (cell, sid), g in sel.groupby(["cell", "shape_id"]):
-        # a route can pass the same cell twice (suburban loop coming back along the same road): use only the longest
-        # contiguous run of its samples, or everything between the two visits gets drawn as this one cell (Zamienie)
-        ix = g.index.to_numpy()
-        rr = np.split(ix, np.flatnonzero(np.diff(ix) > 1) + 1)
-        long_before += len(rr) > 1
-        r = max(rr, key=len)
-        p = ns.loc[max(r[0] - 1, 0): r[-1] + 1]
-        p = p[p.shape_id == sid]
-        hh = np.radians(p.heading.to_numpy())
-        paths[cells.k[cell]] = np.column_stack([p.x.to_numpy() + np.cos(hh) * OFFSET_M, p.y.to_numpy() - np.sin(hh) * OFFSET_M])
-    print(f"cells visited twice by their route (loop): {long_before:,} -> drawn as the longest run only")
+    paths = cell_paths(ns, ckey, cells, obs, cells.index[np.isfinite(rps)])
     SCH = sched_passages(ns, ckey, cells, mins)
     cs = pd.DataFrame({"cell": ckey, "street": ns.street.to_numpy()}).dropna()
     cells["street"] = (cs.groupby(["cell", "street"]).size().reset_index().sort_values(0)
@@ -391,6 +400,7 @@ def main():
     ap.add_argument("--view", default="centre", choices=VIEWS)
     ap.add_argument("--stills", default="")
     a = ap.parse_args()
+    assert C.MODE == "bus", "run with TA_MODE=bus (trams: tram_anim.py)"
 
     cells, mins, DM, DT, NB, EX, paths, RP, SCH, W = prepare()
     keep = np.array([p is not None and len(p) >= 2 for p in paths])

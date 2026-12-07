@@ -282,25 +282,31 @@ What a frame shows (final state 7.12.2026):
   lighter than the background = "switched off"); legend "brak autobusów mimo rozkładu (zamknięcie, objazd)"
 - background: OSM roads hierarchy 1–5; bottom strip: city-wide vehicles "standing in traffic" (signed excess / 60)
 
-### Tram version — checklist
-Inputs already exist for trams in `_cache/` (tram mode = default): `intervals_`, `net_samples_`, `trips_obs_`,
-`tram_fixes_<date>.parquet` + GTFS caches. Tram matching keeps `LATE_S` = 25 min (trams are rarely later; check the
-lateness p99 as in Part 5 before reusing). Suggested approach: make `bus_anim.py` mode-aware (or copy to
-`tram_anim.py`) rather than duplicating the pipeline:
-1. Remove `assert C.MODE == "bus"`; outputs then go to `_output/anim/` automatically (`C.OUT / "anim"`).
-2. Polish texts by mode: title ("Tramwaje …"), subtitle "prędkość tramwaju", width key "tramwajów na godzinę",
-   closure legend "brak tramwajów mimo rozkładu", strip title, footer "GPS tramwajów ZTM", file prefix
-   `tramwaje_…` (lines ~420–503 in `bus_anim.py`, all hard-coded Polish strings).
-3. Delete the unused `D = json.loads(... corridors_<date>.json)` (only the old bus-route background used it).
-4. Widths: busiest tram streets carry ~40–60 trams/h vs 150–300 buses/h → raise `LW_K` (≈ ×2.5) or lower the cap,
-   and change the width key from (10, 50, 150) to e.g. (5, 20, 50).
-5. Thresholds: `MIN_TRIPS_DAY` 40 and `MIN_BUSES_H` 3 (vehicles/h) are fine for trams; `CLOSE_*` too.
-6. Background: consider tram tracks instead of / on top of roads (`D:\QGIS\osm_basemap\warsaw\railways.gpkg`,
-   `railway=tram`) so the network reads as rails.
-7. Interpretation differs: tram delay is mostly signals / priority (Parts 2–4), not traffic queues; "speed vs the
-   stretch's fastest hours" shows peak-hour variation only. Wording: "gdzie tramwaje zwalniają" rather than "w korkach".
-8. Check first with `--stills 8:00,12:30` and one contact sheet; tram stops are often near-side of junctions, so
-   expect dwell-adjacent dark spots (platform dwell itself is excluded as for buses).
+## Part 7 — tram animation: lights vs slow running (`tram_anim.py`, 7.12.2026)
+**Run:** `py -3.11 tram_anim.py --view centre|mid|city [--stills 8:00,12:30]` (tram mode = TA_MODE unset). Needs
+`match_trips.py`, `network.py`, `near_side.py`, `slow_running.py` (its `slowrun_bins_` cache). ~30 s prep, ~5–10 min
+render → `_output/anim/tramwaje_<view>.mp4` (git-ignored), stills `tram_still_<view>_HHMM.png`.
+Shares `pool_matrix()`, `cell_paths()`, `draw_roads()`, smoothing constants and the frame layout with `bus_anim.py`.
+
+Why not the bus method: trams lose time to signals and restrictions ALL DAY, so "speed vs the stretch's fastest
+hours" would normalise Most Gdański away. Two causes drawn separately instead:
+- **Lines, blue ramp** (navy = slow, near-white = ideal) = MOVING speed / the ideal run of `slow_running.py` (50 km/h,
+  curves, 15 km/h switch zones, 1 m/s² at platforms) — a fixed physical reference; standing excluded. 80 m directional
+  cells pooled with route neighbours, σ 15 min, colour held ≤ 60 min, width = trams/h (0.4 + 0.065·n pt), offset 20 m.
+  **Platform smear zone −50…+100 m excluded** (measured on 24.11: 25–125 m after a stop reads ~60 % of ideal on every
+  line — 10 s GPS spreads the dwell into the departure; at the platform itself > 100 %; before it 85–90 %). Only the 71
+  shapes with ≥ 15 runs have an ideal run; 21 % of samples count, pooling still colours 98 % of the 4,542 cells.
+- **Red circles** = trams waiting for green right now (area ∝ count, σ 10 min): line stand-stills charged to the first
+  signalised junction downstream (corridors.py rule, 412 tram-h) + near-side platform red time (`nearside_runs`
+  hidden_s, placed just before the tram reaches the junction, 322 h). Top on 24.11: Rondo Czterdziestolatka, Rondo
+  Dmowskiego, Al. Solidarności × JPII (~1.5 trams waiting on average, 2.5 at peak).
+- Bottom strip stacked: trams waiting at lights (~54 at 8:00) + slow-running excess / 60 (~28 at 8:00).
+- Static labels (`LABELS`): Most Gdański, Al. Jerozolimskie overpass, Rondo Dmowskiego, Puławska × Rakowiecka.
+- Not done for trams: closure detection (bus Part 5).
+- Side note: `slow_running.build()` treats `iv.m` as the interval START (m0 = m, m1 = m + dm), but `match_trips`
+  stores the MIDPOINT → its per-bin times sit ~dm/2 (≈ 40 m at speed) downstream. Ideal times are unaffected.
+  The smear-zone measurement above came from those bins, so the true after-stop zone is probably shorter than 100 m
+  (tram_anim.py itself uses the midpoint correctly). Fixing slow_running would shift its rankings slightly — not done yet.
 
 ## Next
 Buses: a second weekday (+ Saturday) to separate one-off works from daily congestion; bus junction movements / signal
