@@ -15,6 +15,8 @@ Usage:  TA_MODE=bus py -3.11 live/analysis/bus_anim.py --view centre [--stills 8
 """
 
 import argparse
+import gc
+import os
 import json
 
 import numpy as np
@@ -61,6 +63,7 @@ RAMP_STUCK = LinearSegmentedColormap.from_list("stuck", ["#2a0b4f", "#5b1a8e", "
 # line width (points) = LW_0 + LW_K * buses^LW_P (capped at LW_CAP): exponent > 0.5 -> few buses = hairline,
 # busy trunks swell
 LW_0, LW_K, LW_P, LW_CAP = 0.25, 0.085, 0.9, 300      # buses per HOUR; exponent 0.9 = close to proportional
+MEM_SHARE = float(os.environ.get("TA_MEM_SHARE", 0.4))              # chunks / blocks are sized to this share of the RAM free at that moment
 NODATA = "#b9b9b5"
 # frame colours (grey background)
 A_BG, A_NET, A_WATER, A_RULE = "#c6c6c2", "#d9d9d5", "#a9bac6", "#b4b4b0"
@@ -71,14 +74,59 @@ def width(nb):
 VIEWS = {"centre": (637600, 487600, 4200), "city": None}
 
 
+def avail_bytes():
+    """Free RAM right now (psutil if present, else the Windows API)."""
+    try:
+        import psutil
+        return int(psutil.virtual_memory().available)
+    except ImportError:
+        import ctypes
+
+        class MS(ctypes.Structure):
+            _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong),
+                        ("ullTotalPhys", ctypes.c_ulonglong), ("ullAvailPhys", ctypes.c_ulonglong),
+                        ("ullTotalPageFile", ctypes.c_ulonglong), ("ullAvailPageFile", ctypes.c_ulonglong),
+                        ("ullTotalVirtual", ctypes.c_ulonglong), ("ullAvailVirtual", ctypes.c_ulonglong),
+                        ("ullAvailExtendedVirtual", ctypes.c_ulonglong)]
+        m = MS(); m.dwLength = ctypes.sizeof(MS)
+        ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m))
+        return int(m.ullAvailPhys)
+
+
+def budget(bytes_per_unit, lo, hi):
+    """How many units fit into MEM_SHARE of the RAM that is free NOW (re-checked before every chunk/block)."""
+    return int(np.clip(avail_bytes() * MEM_SHARE / bytes_per_unit, lo, hi))
+
+
+def add_flat(acc, idx, w=None):
+    """acc.ravel()[idx] += w without a full-size temporary (bincount over the unique indices only)."""
+    u, inv = np.unique(idx, return_inverse=True)
+    acc.ravel()[u] += np.bincount(inv, weights=w).astype(acc.dtype) if w is not None else np.bincount(inv).astype(acc.dtype)
+
+
+def expand(iv_c, sc_c, start, count, ckey):
+    """GPS intervals -> 10 m pieces on their own shape: (cell key, minute, dt, dm, trip) arrays."""
+    m, dm, t0, dt = iv_c.m.to_numpy(), iv_c.dm.to_numpy(), iv_c.t0.to_numpy(), iv_c.dt.to_numpy()
+    a0 = np.floor((m - dm / 2) / 10).astype(np.int64)
+    n = np.maximum(np.ceil(dm / 10).astype(np.int64), 1)
+    rep = np.repeat(np.arange(len(iv_c)), n)
+    off = np.arange(len(rep)) - np.repeat(np.cumsum(n) - n, n)
+    row = start[sc_c][rep] + np.clip(a0[rep] + off, 0, count[sc_c][rep] - 1)
+    minute = ((t0[rep] + dt[rep] * (off + 0.5) / n[rep]) // 60).astype(np.int32)
+    return (ckey[row], minute, (dt / n)[rep].astype(np.float32), (dm / n)[rep].astype(np.float32),
+            iv_c.trip.to_numpy()[rep])
+
+
 def prepare():
     """Spread every non-dwell GPS interval over the 10 m network samples it covers (its own shape), so each 80 m
-    directional cell gets the time actually spent in it; then per (cell, minute): distance, time, bus passages."""
+    directional cell gets the time actually spent in it; then per (cell, minute): distance, time, bus passages.
+    Memory: intervals are expanded in chunks of whole trips (size from the RAM free at that moment) and added straight
+    into the final tables; the 34 M pieces never exist at once."""
     obs = pd.read_parquet(C.CACHE / f"trips_obs_{C.DATE}.parquet")
     iv = pd.read_parquet(C.CACHE / f"intervals_{C.DATE}.parquet",
                          columns=["trip_id", "t0", "dt", "m", "dm", "kmh", "stand", "zone", "anomaly"])
     iv = iv[~iv.anomaly & (iv.kmh <= MAX_KMH) & (iv.zone != "terminus") & ~(iv.stand & (iv.zone == "platform"))]
-    iv = iv.join(obs.set_index("trip_id").shape_id, on="trip_id")
+    iv = iv[["trip_id", "t0", "dt", "m", "dm"]].join(obs.set_index("trip_id").shape_id, on="trip_id")
     ns = pd.read_parquet(C.CACHE / f"net_samples_{C.DATE}.parquet", columns=["shape_id", "m", "x", "y", "heading", "street"])
     ns = ns[ns.shape_id.isin(set(obs.shape_id))].sort_values(["shape_id", "m"]).reset_index(drop=True)
     hs = (np.floor(((ns.heading.to_numpy() + 22.5) % 360) / 45)).astype(np.int64)
@@ -87,33 +135,61 @@ def prepare():
     start = pd.Series(np.arange(len(ns))).groupby(sh_codes).min().to_numpy()
     count = np.bincount(sh_codes)
     code = pd.Series(np.arange(len(sh_uni)), index=sh_uni)
-
     sc = iv.shape_id.map(code).to_numpy()
-    ok = ~np.isnan(sc)
-    iv = iv[ok]; sc = sc[ok].astype(np.int64)
-    a0 = np.floor((iv.m.to_numpy() - iv.dm.to_numpy() / 2) / 10).astype(np.int64)
-    n = np.maximum(np.ceil(iv.dm.to_numpy() / 10).astype(np.int64), 1)
-    rep = np.repeat(np.arange(len(iv)), n)
-    off = np.arange(len(rep)) - np.repeat(np.cumsum(n) - n, n)                 # 0..n-1 within each interval
-    j = np.clip(a0[rep] + off, 0, count[sc][rep] - 1)
-    row = start[sc][rep] + j
-    frac = (off + 0.5) / n[rep]
-    S = pd.DataFrame({"cell": ckey[row],
-                      "minute": ((iv.t0.to_numpy()[rep] + iv.dt.to_numpy()[rep] * frac) // 60).astype(np.int32),
-                      "dt": (iv.dt.to_numpy() / n)[rep].astype(np.float32),
-                      "dm": (iv.dm.to_numpy() / n)[rep].astype(np.float32),
-                      "trip": pd.factorize(iv.trip_id)[0][rep].astype(np.int32)})
-    print(f"{len(iv):,} intervals -> {len(S):,} 10 m pieces")
-    S["hour"] = S.minute // 60
+    iv = iv[~np.isnan(sc)].assign(sc=sc[~np.isnan(sc)].astype(np.int64))
+    iv["trip"] = pd.factorize(iv.trip_id)[0].astype(np.int32)
+    iv = iv.drop(columns=["trip_id", "shape_id"]).sort_values("trip").reset_index(drop=True)
+    pieces = np.maximum(np.ceil(iv.dm.to_numpy() / 10), 1)
+    cum = np.cumsum(pieces)
+    trip_end = np.r_[np.flatnonzero(np.diff(iv.trip.to_numpy())) + 1, len(iv)]   # chunk boundaries = whole trips
 
-    # cells with enough buses; everything below is per cell index k
-    trips = S.groupby("cell").trip.nunique()
-    good = trips[trips >= MIN_TRIPS_DAY].index
-    cells = pd.DataFrame(index=good)
+    def chunks():
+        i = 0
+        while i < len(iv):
+            per = budget(90, 2_000_000, 60_000_000)                     # ~90 B per 10 m piece while expanding
+            base = cum[i - 1] if i else 0
+            j = int(np.searchsorted(cum, base + per))
+            j = int(trip_end[np.searchsorted(trip_end, max(j, i + 1))]) if j < len(iv) else len(iv)
+            yield i, j
+            i = j
+
+    # pass 1: buses per cell (distinct trips) -> which cells are kept
+    pairs, n_pieces, n_chunks = [], 0, 0
+    for i, j in chunks():
+        cell, _, _, _, trip = expand(iv.iloc[i:j], iv.sc.to_numpy()[i:j], start, count, ckey)
+        pairs.append(np.unique(cell * 32768 + trip) // 32768)               # distinct (cell, bus); trips < 32768
+        n_pieces += len(cell); n_chunks += 1
+    cu, cn = np.unique(np.concatenate(pairs), return_counts=True)
+    good = cu[cn >= MIN_TRIPS_DAY]
+    cells = pd.DataFrame(index=pd.Index(good, name="cell"))
     cells["k"] = np.arange(len(cells))
-    S = S[S.cell.isin(good)]
-    S["k"] = S.cell.map(cells.k).to_numpy()
     nc = len(cells)
+    print(f"{len(iv):,} intervals -> {n_pieces:,} 10 m pieces in {n_chunks} chunk(s); {nc:,} cells >= {MIN_TRIPS_DAY} buses/day")
+
+    # pass 2: everything straight into the final (cell x minute) / (cell x hour) tables
+    mins = np.arange(T0 - KH_MIN, T1 + KH_MIN + 1)
+    nm = len(mins)
+    DM = np.zeros((nc, nm), np.float32); DT = np.zeros((nc, nm), np.float32); NB = np.zeros((nc, nm), np.float32)
+    H_dm = np.zeros((nc, 24)); H_dt = np.zeros((nc, 24)); H_n = np.zeros((nc, 24))
+    for i, j in chunks():
+        cell, minute, dt, dm, trip = expand(iv.iloc[i:j], iv.sc.to_numpy()[i:j], start, count, ckey)
+        k = np.searchsorted(good, cell)
+        ok = (k < nc) & (good[np.minimum(k, nc - 1)] == cell)
+        k, minute, dt, dm, trip = k[ok], minute[ok], dt[ok], dm[ok], trip[ok]
+        hour = np.clip(minute // 60, 0, 23)
+        add_flat(H_dm, k * 24 + hour, dm); add_flat(H_dt, k * 24 + hour, dt)
+        o = np.lexsort((minute, trip, k))                                   # first passage per (cell, bus)
+        kk, tt, mm = k[o], trip[o], minute[o]
+        first = np.r_[True, (kk[1:] != kk[:-1]) | (tt[1:] != tt[:-1])]
+        add_flat(H_n, kk[first] * 24 + np.clip(mm[first] // 60, 0, 23))
+        w = (minute >= mins[0]) & (minute <= mins[-1])
+        flat = k[w].astype(np.int64) * nm + (minute[w] - mins[0])
+        add_flat(DM, flat, dm[w]); add_flat(DT, flat, dt[w])
+        wf = (mm[first] >= mins[0]) & (mm[first] <= mins[-1])
+        add_flat(NB, kk[first][wf].astype(np.int64) * nm + (mm[first][wf] - mins[0]))
+        del cell, minute, dt, dm, trip, k, hour, o, kk, tt, mm, flat
+    del iv, pieces, cum
+    gc.collect()
 
     # pool each cell with its neighbours along the bus routes (~240 m): 80 m alone is too noisy (single red lights)
     nsk = pd.Series(ckey).map(cells.k).to_numpy()
@@ -122,42 +198,33 @@ def prepare():
     i0, i1 = nsk[e].astype(np.int64), nxt_k[e].astype(np.int64)
     W = sparse.coo_matrix((np.ones(2 * len(i0)), (np.r_[i0, i1], np.r_[i1, i0])), shape=(nc, nc)).tocsr()
     W.data[:] = 1.0
-    W = W + sparse.identity(nc, format="csr")
+    W = (W + sparse.identity(nc, format="csr")).astype(np.float32)
 
     # free flow on the POOLED stretch: 2nd-4th fastest hours among hours with >= REF_MIN_BUSES buses (pooled average).
     # History: >= 60 s per 80 m cell alone dropped Okopowa / Al. Solidarnosci (faster = fewer seconds); then
     # >= 600 bus-metres dropped every other cell on 4-buses/h streets (Kinowa, Rydygiera) because the metres depend on
     # how much of the route happens to fall inside each 80 m grid square. Counting buses is geometry-free.
-    hk = S.k.to_numpy() * 24 + S.hour.clip(0, 23).to_numpy()
-    H_dm = W @ np.bincount(hk, weights=S.dm.to_numpy(), minlength=nc * 24).reshape(nc, 24)
-    H_dt = W @ np.bincount(hk, weights=S.dt.to_numpy(), minlength=nc * 24).reshape(nc, 24)
-    fp = S.sort_values("minute").drop_duplicates(["k", "trip"])             # one passage per bus and cell
-    H_n = np.bincount(fp.k.to_numpy() * 24 + fp.hour.clip(0, 23).to_numpy(), minlength=nc * 24).reshape(nc, 24)
-    H_n = (W @ H_n) / np.asarray(W.sum(1))                                  # buses per hour, averaged over the pool
+    H_dm, H_dt = W @ H_dm, W @ H_dt
+    H_n = (W @ H_n) / np.asarray(W.sum(1))
     pace = np.where((H_n >= REF_MIN_BUSES) & (H_dm > 0), H_dt / np.maximum(H_dm, 1e-9), np.inf)
     ps = np.sort(pace, axis=1)
-    ref = np.where(np.isfinite(ps[:, 3]), ps[:, 1:4].mean(axis=1), np.nan)   # needs >= 4 qualifying hours
-    cells["ref_pace"] = ref
-    print(f"{nc:,} cells with >= {MIN_TRIPS_DAY} buses/day, {np.isfinite(ref).sum():,} with a free-flow reference")
+    rps = np.where(np.isfinite(ps[:, 3]), ps[:, 1:4].mean(axis=1), np.nan)   # needs >= 4 qualifying hours
+    cells["ref_pace"] = rps
+    print(f"{np.isfinite(rps).sum():,} cells with a free-flow reference")
 
-    mins = np.arange(T0 - KH_MIN, T1 + KH_MIN + 1)
-    S = S[(S.minute >= mins[0]) & (S.minute <= mins[-1])]
-    mi = (S.minute - mins[0]).to_numpy()
-    nm = len(mins)
-    flat = S.k.to_numpy() * nm + mi
-    DM = np.bincount(flat, weights=S.dm.to_numpy(), minlength=nc * nm).reshape(nc, nm)
-    DT = np.bincount(flat, weights=S.dt.to_numpy(), minlength=nc * nm).reshape(nc, nm)
-    first = S.assign(mi=mi).sort_values("minute").drop_duplicates(["k", "trip"])   # one passage per bus and cell
-    NB = np.bincount(first.k.to_numpy() * nm + first.mi.to_numpy(), minlength=nc * nm).reshape(nc, nm).astype(float)
-    DMs, DTs = W @ DM, W @ DT                                               # bus count stays the cell's own
-    rps = cells.ref_pace.to_numpy()                                         # pooled free-flow pace per cell
-    EX = np.nan_to_num(DT - DM * rps[:, None])                              # excess s vs free flow, per minute (own cell)
-    good = cells.index[np.isfinite(rps)]                                    # only these get drawn
-    NBs = NB
+    # city-wide excess per minute (own cells), then the pooled tables REPLACE the raw ones (no second copy kept)
+    ex_tot = np.zeros(nm)
+    rp0 = np.nan_to_num(rps).astype(np.float32)
+    for b in range(0, nc, 4096):
+        ex_tot += (DT[b:b + 4096] - DM[b:b + 4096] * rp0[b:b + 4096, None]).sum(0)
+    DM = (W @ DM).astype(np.float32); gc.collect()
+    DT = (W @ DT).astype(np.float32); gc.collect()
+
     # geometry: each cell along its busiest shape's samples (+-1 sample so neighbouring cells join)
+    good_drawn = cells.index[np.isfinite(rps)]
     runs = obs.groupby("shape_id").size()
     ns["cell"], ns["runs"] = ckey, ns.shape_id.map(runs).to_numpy()
-    sel = ns[ns.cell.isin(good)]
+    sel = ns[ns.cell.isin(good_drawn)]
     best = sel.sort_values("runs", ascending=False).drop_duplicates("cell").set_index("cell").shape_id
     sel = sel[sel.shape_id.to_numpy() == best.reindex(sel.cell).to_numpy()]
     paths = [None] * nc
@@ -166,19 +233,19 @@ def prepare():
         # a route can pass the same cell twice (suburban loop coming back along the same road): use only the longest
         # contiguous run of its samples, or everything between the two visits gets drawn as this one cell (Zamienie)
         ix = g.index.to_numpy()
-        runs = np.split(ix, np.flatnonzero(np.diff(ix) > 1) + 1)
-        long_before += len(runs) > 1
-        r = max(runs, key=len)
+        rr = np.split(ix, np.flatnonzero(np.diff(ix) > 1) + 1)
+        long_before += len(rr) > 1
+        r = max(rr, key=len)
         p = ns.loc[max(r[0] - 1, 0): r[-1] + 1]
         p = p[p.shape_id == sid]
         hh = np.radians(p.heading.to_numpy())
         paths[cells.k[cell]] = np.column_stack([p.x.to_numpy() + np.cos(hh) * OFFSET_M, p.y.to_numpy() - np.sin(hh) * OFFSET_M])
     print(f"cells visited twice by their route (loop): {long_before:,} -> drawn as the longest run only")
-    f32 = lambda a: np.asarray(a, dtype=np.float32)
     SCH = sched_passages(ns, ckey, cells, mins)
     cs = pd.DataFrame({"cell": ckey, "street": ns.street.to_numpy()}).dropna()
-    cells["street"] = cs.groupby(["cell", "street"]).size().reset_index().sort_values(0).drop_duplicates("cell", keep="last")         .set_index("cell").street.reindex(cells.index)
-    return cells, mins, f32(DMs), f32(DTs), f32(NBs), f32(EX), paths, rps, f32(SCH), W
+    cells["street"] = (cs.groupby(["cell", "street"]).size().reset_index().sort_values(0)
+                       .drop_duplicates("cell", keep="last").set_index("cell").street.reindex(cells.index))
+    return cells, mins, DM, DT, NB, ex_tot, paths, rps, SCH, W
 
 
 # background: OSM roads by hierarchy (1 motorway, 2 trunk, 3 primary, 4 secondary, 5 tertiary) so viewers can navigate
@@ -218,49 +285,72 @@ def sched_passages(ns, ckey, cells, mins):
     runs = pd.DataFrame({"shape_id": sh[chg], "m": ns.m.to_numpy()[chg], "k": kk[chg]}).dropna()
     rb = {s: g for s, g in runs.groupby("shape_id")}
     nm = len(mins)
-    acc = np.zeros(len(cells) * nm)
+    acc = np.zeros((len(cells), nm), np.float32)
     st_by = {t: g for t, g in st.groupby("trip_id")}
     for tr in trips[trips.shape_id.isin(rb)].itertuples():
         g = rb[tr.shape_id]
         xp, fp = sched_curve(st_by[tr.trip_id])
         t = np.interp(g.m.to_numpy(), xp, fp) // 60 - mins[0]
         ok = (t >= 0) & (t < nm)
-        np.add.at(acc, g.k.to_numpy()[ok].astype(np.int64) * nm + t[ok].astype(np.int64), 1)
-    return acc.reshape(len(cells), nm)
+        add_flat(acc, g.k.to_numpy()[ok].astype(np.int64) * nm + t[ok].astype(np.int64))
+    return acc
 
 
 def raw_vehicles(cells, mins):
-    """Distinct buses per minute in each cell's 80 m grid square from ALL raw GPS fixes (matched or not)."""
-    fx = T.load_fixes()
+    """Distinct buses per minute per 80 m grid square from ALL raw GPS fixes (matched or not).
+    Returns (M: grid squares x minutes, row index of each cell's square) - looked up per block, not copied per cell."""
+    fx = pd.read_parquet(C.CACHE / f"{C.MODE}_fixes_{C.DATE}.parquet", columns=["veh", "t", "x", "y"])
+    veh = pd.factorize(fx.veh)[0].astype(np.int32)
     g = np.floor(fx.x.to_numpy() / CELL).astype(np.int64) * 100000 + np.floor(fx.y.to_numpy() / CELL).astype(np.int64)
-    d = pd.DataFrame({"g": g, "mi": (fx.t.to_numpy() // 60).astype(np.int64) - mins[0], "veh": fx.veh.to_numpy()})
-    d = d[(d.mi >= 0) & (d.mi < len(mins))].drop_duplicates(["g", "mi", "veh"])
+    mi = (fx.t.to_numpy() // 60).astype(np.int64) - mins[0]
+    del fx
     cg = cells.index.to_numpy() // 8                                        # cell key -> its grid square
-    gi = pd.Series(np.arange(len(np.unique(cg))), index=np.unique(cg))
-    d = d[d.g.isin(gi.index)]
+    ug = np.unique(cg)
+    pos = np.searchsorted(ug, g)
+    ok = (mi >= 0) & (mi < len(mins)) & (pos < len(ug)) & (ug[np.minimum(pos, len(ug) - 1)] == g)
+    gi, mi, veh = pos[ok], mi[ok], veh[ok]
     nm = len(mins)
-    M = np.bincount(d.g.map(gi).to_numpy() * nm + d.mi.to_numpy(), minlength=len(gi) * nm).reshape(len(gi), nm)
-    return M[gi.reindex(cg).to_numpy()].astype(np.float32)
+    key = np.unique((gi * nm + mi) * 100000 + veh)                         # distinct (square, minute, bus)
+    M = np.zeros((len(ug), nm), np.float32)
+    add_flat(M, key // 100000)
+    return M, np.searchsorted(ug, cg)
 
 
-def all_frames(DM, DT, NB, RP, mins, SCH, W, RAWV):
-    """Smoothed ratio (held between buses) and buses/hour for every frame minute T0..T1: arrays (cells, frames)."""
+def all_frames(DM, DT, NB, RP, mins, SCH, W, RAW):
+    """Smoothed ratio (held between buses), buses/hour and closures for every frame minute T0..T1.
+    Computed in blocks of cells sized from the RAM free at that moment; outputs are float16 / bool."""
+    M, gidx = RAW
     k = kernel()
     sm = lambda A: convolve1d(A, k, axis=1, mode="constant")
-    dm, dt, nbh = sm(DM), sm(DT), sm(NB) * 60                              # nbh = weighted buses per hour
     f = (mins >= T0) & (mins <= T1)
-    dm, dt, nbh = dm[:, f], dt[:, f], nbh[:, f]
-    ok = (nbh >= MIN_BUSES_H) & (dt > 0) & (dm > 0) & np.isfinite(RP)[:, None]
-    ratio = np.where(ok, dm / np.maximum(dt, 1e-9) * np.nan_to_num(RP)[:, None], np.nan).astype(np.float32)
-    ratio = pd.DataFrame(ratio.T).ffill(limit=HOLD_MIN).to_numpy().T       # hold the last measured colour
-    # closures: buses scheduled but (almost) none observed, on a stretch of neighbours, for >= CLOSE_MIN_MIN
-    sch = sm(SCH)[:, f] * 60
-    # ... and the RAW GPS must be empty too: in peak jams very late buses (> 25 min) go unmatched although they are
-    # physically there (Krakowska, Wolczynska, Grojecka 24.11) - those are not closures. Real closure = no vehicles.
-    raw = sm(RAWV)[:, f] * 60
-    flag = (sch >= CLOSE_MIN_SCHED_H) & (nbh < CLOSE_MAX_SHARE * sch) & (raw < CLOSE_MAX_SHARE * sch)
+    nc, nf = DM.shape[0], int(f.sum())
+    R = np.full((nc, nf), np.nan, np.float16)
+    NBH = np.zeros((nc, nf), np.float16)
+    flag = np.zeros((nc, nf), bool)
+    rp = np.nan_to_num(RP).astype(np.float32)
+    b = 0
+    while b < nc:
+        B = budget(DM.shape[1] * 4 * 14, 512, nc)                          # ~14 float32 rows per cell in flight
+        s = slice(b, min(b + B, nc))
+        dm, dt, nbh = sm(DM[s])[:, f], sm(DT[s])[:, f], sm(NB[s])[:, f] * 60
+        ok = (nbh >= MIN_BUSES_H) & (dt > 0) & (dm > 0) & np.isfinite(RP[s])[:, None]
+        ratio = np.where(ok, dm / np.maximum(dt, 1e-9) * rp[s, None], np.nan).astype(np.float32)
+        R[s] = pd.DataFrame(ratio.T).ffill(limit=HOLD_MIN).to_numpy().T   # hold the last measured colour
+        NBH[s] = nbh
+        # closures: buses scheduled but (almost) none observed - matched NOR in the raw GPS (very late buses in peak
+        # jams go unmatched although physically there: Krakowska, Wolczynska, Grojecka 24.11 - not closures)
+        sch = sm(SCH[s])[:, f] * 60
+        raw = sm(M[gidx[s]])[:, f] * 60
+        flag[s] = (sch >= CLOSE_MIN_SCHED_H) & (nbh < CLOSE_MAX_SHARE * sch) & (raw < CLOSE_MAX_SHARE * sch)
+        del dm, dt, nbh, ok, ratio, sch, raw
+        b = s.stop
+    gc.collect()
     deg = np.asarray(W.sum(1)).ravel()
-    flag &= (W @ flag.astype(np.float32)) / deg[:, None] >= 0.6
+    f0 = flag.view(np.uint8).copy()                                         # neighbours judged on the ORIGINAL flags
+    for b in range(0, nc, 8192):                                            # >= 60 % of the pooled neighbours agree
+        s = slice(b, min(b + 8192, nc))
+        flag[s] &= np.asarray(W[s] @ f0) / deg[s, None] >= 0.6
+    del f0
     gap = flag.mean(0) > 0.05                                               # network-wide -> GPS feed gap, not a closure
     flag[:, gap] = False
     closed = np.zeros_like(flag)
@@ -270,8 +360,8 @@ def all_frames(DM, DT, NB, RP, mins, SCH, W, RAWV):
         for a0, a1 in zip(e[::2], e[1::2]):
             if a1 - a0 >= CLOSE_MIN_MIN:
                 closed[r, a0:a1] = True
-    ratio[closed] = np.nan
-    return ratio, nbh, mins[f], closed
+    R[closed] = np.nan
+    return R, NBH, mins[f], closed
 
 
 def log_closures(cells, CL, fmins):
@@ -306,9 +396,10 @@ def main():
     D = json.loads((C.OUT / f"corridors_{C.DATE}.json").read_text(encoding="utf-8"))
 
     # network-wide: buses 'standing' in traffic = excess s vs free flow per minute / 60
-    stuck = EX.sum(0) / 60                       # signed sum: random +- noise cancels, real delay stays
+    stuck = EX / 60                       # signed sum: random +- noise cancels, real delay stays
     stuck_s = np.convolve(stuck, kernel(), mode="same")
     R, NBH, fmins, CL = all_frames(DM, DT, NB, RP, mins, SCH, W, raw_vehicles(cells, mins))
+    del DM, DT, NB, SCH; gc.collect()                                   # only R / NBH / CL are needed to draw
     log_closures(cells, CL, fmins)
     stuck_f = stuck_s[(mins >= T0) & (mins <= T1)]
     print(f"frames {len(fmins)}, coloured cells at 8:00: {np.isfinite(R[:, 180]).sum():,}")
@@ -383,7 +474,7 @@ def main():
     nodata = np.array(matplotlib.colors.to_rgba(NODATA))
 
     def draw(i):
-        ratio, nb, cl = R[idx, i], NBH[idx, i], CL[idx, i]
+        ratio, nb, cl = R[idx, i].astype(np.float32), NBH[idx, i].astype(np.float32), CL[idx, i]
         has = ~np.isnan(ratio)
         col = np.where(has[:, None], RAMP_STUCK(RATIO_NORM(np.clip(np.nan_to_num(ratio, nan=1), 0.2, 1.0))), nodata)
         lw = np.where(cl, 0.0, np.where(has, width(nb) * lw_scale, 0.3 * lw_scale))
@@ -415,5 +506,15 @@ def main():
     print("wrote", out, f"({len(frames)} frames, {len(frames) / FPS:.0f} s)")
 
 
+def peak_report():
+    try:
+        import psutil
+        mi = psutil.Process().memory_info()
+        print(f"peak memory {getattr(mi, 'peak_wset', mi.rss) / 1e9:.2f} GB, free now {avail_bytes() / 1e9:.1f} GB")
+    except Exception:
+        pass
+
+
 if __name__ == "__main__":
     main()
+    peak_report()

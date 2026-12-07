@@ -243,7 +243,13 @@ Bash: `TA_MODE=bus py -3.11 <script>`; PowerShell: `$env:TA_MODE='bus'; py -3.11
   dark ("brak autobusów mimo rozkładu"), logged to `_output/bus/closures_<date>.csv`. Without the raw-GPS test it
   flagged 44 "closures", mostly peak-hour streets where buses WERE there but unmatched (> 25 min late). 24.11: one
   event - Al. Ujazdowskie + Belwederska both ways 11:56-14:09 (~3 km); buses queue at its northern end.
-  The Trasa W-Z tunnel has no GPS (stays grey). **Al. Ujazdowskie 12:00-14:00 on 24.11: no raw GPS at all** while the
+  The Trasa W-Z tunnel has no GPS (stays grey).
+  **Memory (7.12)**: a render was killed by the OS for low RAM. Now: intervals are expanded in chunks of whole trips
+  straight into the final tables (34.8 M pieces never in RAM at once); frames / closures are computed in blocks of
+  cells; chunk and block sizes = `TA_MEM_SHARE` (default 0.4) of the RAM free at that moment, re-checked before each
+  one (more free RAM -> bigger chunks). Pooled tables replace the raw ones, float32 throughout, frame arrays float16,
+  raw-GPS presence kept per 80 m square. Peak: 5.4 GB with 10 GB free (1 chunk), 2.3 GB with TA_MEM_SHARE=0.05
+  (7 chunks) - identical output, same ~1 min prep. Each run prints its peak. **Al. Ujazdowskie 12:00-14:00 on 24.11: no raw GPS at all** while the
   timetable ran normally and the city-wide feed was fine; lines 116/180/503 drove a few hundred m west -> closure +
   detour (KPRM). Fixes > 40 m off the scheduled shape are unmatched, so detours show as the street going empty, and
   their extra time is not counted. Drawing detours would need map-matching to OSM roads instead of GTFS shapes. MP4s are git-ignored (~26 MB each); `FFMPEG` as in live/animate_live.py.
