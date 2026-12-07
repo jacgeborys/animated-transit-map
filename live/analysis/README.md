@@ -290,17 +290,26 @@ Shares `pool_matrix()`, `cell_paths()`, `draw_roads()`, smoothing constants and 
 
 Why not the bus method: trams lose time to signals and restrictions ALL DAY, so "speed vs the stretch's fastest
 hours" would normalise Most Gdański away. Two causes drawn separately instead:
-- **Lines, blue ramp** (navy = slow, near-white = ideal) = MOVING speed / the ideal run of `slow_running.py` (50 km/h,
-  curves, 15 km/h switch zones, 1 m/s² at platforms) — a fixed physical reference; standing excluded. 80 m directional
+- **Lines, blue ramp** (navy = slow, near-white = ideal) = MOVING speed / a **run-specific ideal**: the ideal run of
+  `slow_running.py` (50 km/h, curves, 15 km/h switch zones, 1 m/s² at platforms) that ALSO brakes to 0 and pulls away
+  (√(2·a·d)) at every halt that run made outside a platform. Halt = interval < 5 km/h OR < `HALT_KMH` 12 km/h —
+  with ~10 s GPS a red + a few metres of rolling averages > 5 km/h and counted as moving (Marszałkowska Centrum –
+  Pl. Konstytucji: 35 % of "moving" time in intervals < 15 km/h). v1 (static ideal) painted Marszałkowska navy; with a
+  fixed ±80/120 m zone around stand-stills still navy; with the run ideal light/mid blue. Blue = slow WITHOUT a stop
+  explaining it (restrictions, cautious approach to lights). 80 m directional
   cells pooled with route neighbours, σ 15 min, colour held ≤ 60 min, width = trams/h (0.4 + 0.065·n pt), offset 20 m.
   **Platform smear zone −50…+100 m excluded** (measured on 24.11: 25–125 m after a stop reads ~60 % of ideal on every
   line — 10 s GPS spreads the dwell into the departure; at the platform itself > 100 %; before it 85–90 %). Only the 71
   shapes with ≥ 15 runs have an ideal run; 21 % of samples count, pooling still colours 98 % of the 4,542 cells.
-- **Red circles** = trams waiting for green right now (area ∝ count, σ 10 min): line stand-stills charged to the first
-  signalised junction downstream (corridors.py rule, 412 tram-h) + near-side platform red time (`nearside_runs`
-  hidden_s, placed just before the tram reaches the junction, 322 h). Top on 24.11: Rondo Czterdziestolatka, Rondo
-  Dmowskiego, Al. Solidarności × JPII (~1.5 trams waiting on average, 2.5 at peak).
-- Bottom strip stacked: trams waiting at lights (~54 at 8:00) + slow-running excess / 60 (~28 at 8:00).
+- **Red bubbles** = seconds lost at a junction **per passing tram** (area ∝ s, σ 10 min, smoothed loss / smoothed
+  passes; drawn from 6 trams/h, size capped at 120 s; "NN s" next to bubbles ≥ 45 s). Loss = line stand-stills charged to
+  the first signalised junction downstream (corridors.py rule, 412 tram-h) + near-side platform red (`nearside_runs`
+  hidden_s, placed just before the tram reaches the junction, 322 h) + crawl / braking / pulling away at those halts
+  (151 h). Passes = observed trips through the junction window, at the time they reach it. (v1 showed trams waiting
+  = count, which favoured busy junctions.) Day means 24.11: Al. Solidarności × JPII 59 s, Grójecka × Banacha 58,
+  Al. Reymonta × Broniewskiego 55, Puławska × Rakowiecka 53, Dw. Wileński 52. Early-morning outlier with 5 trams/h
+  (Al. Rzeczypospolitej 5:29, 194 s) is why the 6/h threshold exists.
+- Bottom strip stacked: trams losing time at lights (~66 at 8:00) + slow-running excess vs the run ideal / 60 (~13).
 - Static labels (`LABELS`): Most Gdański, Al. Jerozolimskie overpass, Rondo Dmowskiego, Puławska × Rakowiecka.
 - Not done for trams: closure detection (bus Part 5).
 - Side note: `slow_running.build()` treats `iv.m` as the interval START (m0 = m, m1 = m + dm), but `match_trips`
