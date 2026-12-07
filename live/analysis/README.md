@@ -312,6 +312,10 @@ junctions swell and slow stretches run as long bands. Two causes stacked outward
 - Look (8.12): cell values averaged with route neighbours twice per frame (1/4, 1/2, 1/4; `SMOOTH_PASSES`), smoothstep
   taper between cells, thin same-colour polygon edges (no hairline seams). Short intensity ramps, not a full scale:
   red #ff3a2e → #5c0006 over 4–40 s/100 m, blue #4f8dff → #0b2b86 over 2–12 s/100 m (junctions read deep dark red).
+- Junctions (8.12, directions are NEVER merged): one band collection drawn biggest first (a thin crossing band stays
+  on top of a junction bulge; each cell blue then red), fill alpha 0.88 (overlaps read darker), thin light outline
+  on each band's outer edge, dark track centrelines (`COL_NET`) drawn ABOVE the bands so every band grows out of
+  its own track.
 - 24.11 totals: standing outside platforms 467 tram-h, near-side red 322, braking / crawl at halts 184, slow rolling
   159. At 8:00 per cell (s/100 m) stops p50 0.8 / p90 13 / p99 40, slow p50 0.9 / p90 3 / p99 7 - lights dominate.
 - Bottom strip stacked: trams losing time to stops (~73 at 8:00) and slow rolling (~13).

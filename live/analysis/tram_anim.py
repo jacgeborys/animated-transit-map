@@ -63,7 +63,9 @@ RAMP_STOP = LinearSegmentedColormap.from_list("stop", ["#ff3a2e", "#e8101a", "#a
 RAMP_SLOW = LinearSegmentedColormap.from_list("slow", ["#4f8dff", "#1d5fe0", "#0b2b86"])
 NORM_STOP, NORM_SLOW = Normalize(4, 40), Normalize(2, 12)                 # s per 100 m
 SMOOTH_PASSES = 2              # neighbour averaging (1/4, 1/2, 1/4) of the cell values along the route, per frame
-COL_NET = "#8d8e8a"
+COL_NET = "#3f403d"            # track centrelines, drawn above the bands
+OUTLINE_COL, OUTLINE_PT = (0.96, 0.95, 0.93, 0.9), 0.35
+FILL_ALPHA = 0.88
 # static labels: (text, x or junction name, y or None, label offset in points)
 LABELS = [("Most Gdański\n20 km/h zamiast 50", 637165, 490236, (28, 4)),
           ("wiadukt Al. Jerozolimskich\n(Muzeum Narodowe – Most Poniatowskiego)\n28–30 km/h", 638750, 487290, (6, -46)),
@@ -316,7 +318,8 @@ def main():
     BA.draw_roads(ax, bounds)
     idx = np.flatnonzero(keep)
     base = [paths[j] for j in idx]
-    ax.add_collection(LineCollection(base, linewidths=0.55 * max(sc, 0.8), colors=COL_NET, capstyle="butt", zorder=3))
+    # tracks ON TOP of the bands: each direction's band visibly grows out of its own track, also inside a bulge
+    ax.add_collection(LineCollection(base, linewidths=0.5 * max(sc, 0.8), colors=COL_NET, capstyle="butt", zorder=6))
     # right-hand normals per path point (direction of travel = order of the samples)
     nrm = []
     for p in base:
@@ -332,9 +335,10 @@ def main():
     prv, nxt = nbk[idx, 0], nbk[idx, 1]
     prv = np.where(prv >= 0, pos[np.maximum(prv, 0)], -1); nxt = np.where(nxt >= 0, pos[np.maximum(nxt, 0)], -1)
     # thin edge in the face colour closes the hairline seams between neighbouring cell polygons
-    pc_slow = PolyCollection([], linewidths=0.3, zorder=4)
-    pc_stop = PolyCollection([], linewidths=0.3, zorder=5)
-    ax.add_collection(pc_slow); ax.add_collection(pc_stop)
+    pc_band = PolyCollection([], linewidths=0.3, zorder=4)
+    # thin light outline along each band's outer edge: overlapping bulges stay readable as separate shapes
+    lc_outline = LineCollection([], linewidths=OUTLINE_PT * max(sc, 0.8), colors=OUTLINE_COL, capstyle="butt", zorder=5)
+    ax.add_collection(pc_band); ax.add_collection(lc_outline)
     halo = [matplotlib.patheffects.withStroke(linewidth=2.6, foreground=A_BG)]
     for txt, x, y, (ox, oy) in LABELS:
         if y is None:
@@ -376,11 +380,7 @@ def main():
                 0.25 * np.where(nxt >= 0, v[np.maximum(nxt, 0)], v)
         return v
 
-    def polys(inner_pt, outer_pt, wc):
-        """Band between inner and outer offsets (pt, per point) on the right of travel; empty cells skipped."""
-        e_in = np.split(PP + NN * (inner_pt * mpp)[:, None], cut)
-        e_out = np.split(PP + NN * (outer_pt * mpp)[:, None], cut)
-        return [np.concatenate([e_in[j], e_out[j][::-1]]) for j in np.flatnonzero(wc > 0.05)]
+    edge = lambda off_pt: np.split(PP + NN * (off_pt * mpp)[:, None], cut)
 
     def draw(i):
         vs = nsmooth(S_SLOW[idx, i].astype(np.float32))
@@ -388,15 +388,27 @@ def main():
         ws = taper(np.minimum(vs * W_PT, W_CAP) * sc)
         wr = taper(np.minimum(vr * W_PT, W_CAP) * sc)
         cs = np.bincount(pc_id, ws, len(base)); cr = np.bincount(pc_id, wr, len(base))
-        pc_slow.set_verts(polys(GAP_PT + 0 * ws, GAP_PT + ws, cs))
-        pc_stop.set_verts(polys(GAP_PT + ws, GAP_PT + ws + wr, cr))
-        col_s, col_r = RAMP_SLOW(NORM_SLOW(vs[cs > 0.05])), RAMP_STOP(NORM_STOP(vr[cr > 0.05]))
-        pc_slow.set_facecolor(col_s); pc_slow.set_edgecolor(col_s)
-        pc_stop.set_facecolor(col_r); pc_stop.set_edgecolor(col_r)
+        e0, e1, e2 = edge(GAP_PT + 0 * ws), edge(GAP_PT + ws), edge(GAP_PT + ws + wr)
+        col_s, col_r = RAMP_SLOW(NORM_SLOW(vs)), RAMP_STOP(NORM_STOP(vr))
+        # biggest bands first (underneath): a thin crossing band stays visible on top of a junction bulge;
+        # each cell = its blue band then its red band, one collection so the order holds across both colours
+        verts, cols, outl = [], [], []
+        for j in np.argsort(-(cs + cr)):
+            if cs[j] + cr[j] <= 0.05:
+                break
+            if cs[j] > 0.05:
+                verts.append(np.concatenate([e0[j], e1[j][::-1]])); cols.append(col_s[j])
+            if cr[j] > 0.05:
+                verts.append(np.concatenate([e1[j], e2[j][::-1]])); cols.append(col_r[j])
+            outl.append(e2[j])
+        cols = np.array(cols).reshape(-1, 4)
+        cols[:, 3] = FILL_ALPHA
+        pc_band.set_verts(verts); pc_band.set_facecolor(cols); pc_band.set_edgecolor(cols)
+        lc_outline.set_segments(outl)
         t = fmins[i]
         clock.set_text(f"{t // 60}:{t % 60:02d}")
         cur.set_xdata([t / 60, t / 60])
-        return pc_slow, pc_stop, clock, cur
+        return pc_band, lc_outline, clock, cur
 
     outdir = C.OUT / "anim"
     outdir.mkdir(parents=True, exist_ok=True)
