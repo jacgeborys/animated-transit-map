@@ -62,7 +62,7 @@ RATIO_NORM = Normalize(0.2, 1.0)
 RAMP_STUCK = LinearSegmentedColormap.from_list("stuck", ["#2a0b4f", "#5b1a8e", "#a1258f", "#e0435e", "#f7883a", "#fde36a"])
 # line width (points) = LW_0 + LW_K * buses^LW_P (capped at LW_CAP): exponent > 0.5 -> few buses = hairline,
 # busy trunks swell
-LW_0, LW_K, LW_P, LW_CAP = 0.25, 0.085, 0.9, 300      # buses per HOUR; exponent 0.9 = close to proportional
+LW_0, LW_K, LW_P, LW_CAP = 0.25, 0.06, 1.0, 300       # buses per HOUR; proportional (trunks ~15-20 % wider than ^0.9)
 MEM_SHARE = float(os.environ.get("TA_MEM_SHARE", 0.4))              # chunks / blocks are sized to this share of the RAM free at that moment
 NODATA = "#b9b9b5"
 # frame colours (grey background)
@@ -418,11 +418,10 @@ def main():
     water = P.context_layers(bounds)
 
     fig = plt.figure(figsize=(8, 10), dpi=135, facecolor=A_BG)
-    fig.text(0.06, 0.965, "Autobusy w korkach:\njeden dzień w Warszawie", fontsize=24, fontweight=800, family=HEAD,
+    fig.text(0.06, 0.965, "Gdzie stoją\nwarszawskie autobusy", fontsize=24, fontweight=800, family=HEAD,
              va="top", color=INK, linespacing=1.1)
-    fig.text(0.06, 0.882, "Kolor = prędkość autobusu w porównaniu z jazdą bez korków w tym samym miejscu\n"
-             "(bez postojów na przystankach), wygładzona w oknie ok. 1 godziny. Grubość = autobusy na godzinę.",
-             fontsize=10.5, color=INK2, va="top", linespacing=1.45)
+    fig.text(0.06, 0.875, "Wtorek 24.11.2026, cała doba w 36 sekund.",
+             fontsize=10.5, color=INK2, va="top")
     cb = fig.add_axes([0.06, 0.801, 0.40, 0.009])
     cb.imshow(np.linspace(0, 1, 256)[None, :], aspect="auto", cmap=RAMP_STUCK, extent=[0.2, 1.0, 0, 1])
     cb.set_yticks([]); cb.set_xticks([0.2, 0.4, 0.6, 0.8, 1.0])
