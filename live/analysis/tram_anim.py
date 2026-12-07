@@ -1,24 +1,25 @@
 """
-Tram animation: where trams lose time through the day - two causes drawn separately (tram mode, after
-slow_running.py and near_side.py).
+Tram animation: where trams lose time, as a "violin" along every street (tram mode, after slow_running.py and
+near_side.py).
 
 Trams rarely queue in traffic, so the bus idea (speed vs the stretch's own fastest hours) would show almost nothing:
-the losses are there ALL DAY. Reference here = the IDEAL RUN of slow_running.py (50 km/h, curves, 15 km/h switch
-zones, 1 m/s2 braking / pulling away at platforms), a fixed physical yardstick.
+the losses are there ALL DAY. Reference = what a tram could do under perfect LOCAL conditions: the ideal run of
+slow_running.py (50 km/h, curves, 15 km/h switch zones, 1 m/s2 braking / pulling away at platforms).
 
-  * LINES (blue) = slow running: MOVING speed / RUN ideal on 80 m directional cells pooled with route neighbours
-    (~240 m). Run ideal = static ideal also braking to 0 / pulling away at every halt THIS run made outside a
-    platform (halt = interval < 5 km/h, or < HALT_KMH 12: with ~10 s GPS a red + a few metres of rolling averages
-    above 5). So stop-and-go between lights (Marszałkowska) is not blue; restrictions (Most Gdański, Al.
-    Jerozolimskie overpass) stay dark all day. Halt intervals themselves leave the ratio.
-    -50...+100 m around platforms excluded (10 s GPS smears the dwell into the departure: 25-125 m after a stop
-    reads ~60 % of ideal on every line, before the stop ~85-90 %); pooling fills those cells from neighbours.
-  * RED BUBBLES = time lost at a signalised junction PER PASSING TRAM (smoothed sum of losses / smoothed passes):
-    stand-stills charged to the first junction downstream (corridors.py rule) + red hidden in near-side platform
-    dwell (near_side.py hidden_s) + crawl / braking / pulling away at those halts (run ideal - static ideal).
-    Drawn from >= 6 trams/h; seconds written next to bubbles >= 45 s.
-  * line width = trams per hour; Gaussian time smoothing centred on the clock as in bus_anim.py
-  * bottom strip: city-wide trams waiting at lights vs "trams lost" to slow running (excess s per minute / 60)
+  * Each direction gets a band on its own (right-hand) side of the track; band width = seconds lost per tram per
+    100 m (Gaussian time smoothing centred on the clock, sigma 15 min; 80 m cells pooled with route neighbours).
+    Two causes stacked outward from the track:
+      - BLUE (inner) = slow rolling: moving time minus the RUN ideal. Run ideal = static ideal that also brakes to 0
+        and pulls away (sqrt(2 a d)) at every halt THIS run made outside a platform, so stop-and-go between lights
+        (Marszałkowska) is not "slow rolling"; restrictions (Most Gdański, Al. Jerozolimskie overpass) are.
+      - RED (outer) = stops: standing outside platforms (drawn where the tram stood -> queues before lights), the
+        red hidden in near-side platform dwell (near_side.py hidden_s, at the platform), crawl inside halt intervals
+        and the braking / pulling away at halts (run ideal - static ideal).
+    Halt = interval < 5 km/h OR < HALT_KMH 12 (with ~10 s GPS a red + a few metres of rolling averages > 5 km/h).
+    Stand-still episodes > 8 min = incidents, left out (one breakdown would draw a giant bulge).
+    -50...+100 m around platforms: no slow-rolling measure (10 s GPS smears the dwell into the departure: 25-125 m
+    after a stop reads ~60 % of ideal on every line); pooling fills those cells from neighbours.
+  * thin grey line = the tram network; bottom strip: city-wide trams losing time (stops vs slow rolling, s / 60)
 
 Output: _output/anim/tramwaje_<view>.mp4 (+ stills with --stills)
 Usage:  py -3.11 live/analysis/tram_anim.py --view centre|mid|city [--stills 8:00,12:30]
@@ -33,11 +34,9 @@ from scipy.ndimage import convolve1d
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.patheffects
-import matplotlib.transforms
 import matplotlib.pyplot as plt
 from matplotlib import animation
-from matplotlib.collections import LineCollection
-from matplotlib.colors import Normalize, LinearSegmentedColormap
+from matplotlib.collections import LineCollection, PolyCollection
 
 import ta_config as C
 import ta_common as T
@@ -48,32 +47,23 @@ import pngs as P
 from pngs import INK, INK2
 
 MIN_TRIPS_DAY = 40             # trams/day for a cell to be drawn
-MIN_TRAMS_H = 3                # smoothed trams/hour needed to MEASURE a colour (below: hold the last one)
-STOP_BEFORE, STOP_AFTER = 50, 100   # excluded from the speed ratio around platforms (GPS smear, see docstring)
-SIGMA_J = 10                   # junction waiting: Gaussian sigma (min) - a bit livelier than the lines
-OFFSET_M = 20                  # right-hand offset per direction (thinner lines than buses -> directions side by side)
-RATIO_NORM = Normalize(0.3, 1.0)
-# slow -> ideal: navy ... near-white (lightness rises monotonically; red is reserved for the signal circles)
-RAMP_SLOW = LinearSegmentedColormap.from_list("slow", ["#0b1640", "#1c3d8c", "#2f78c4", "#7fb8e6", "#e6f3ff"])
-LW_0, LW_K, LW_CAP = 0.4, 0.065, 80            # trams per HOUR -> points
-
-HALT_KMH = 12                  # line interval slower than this = contains a stop / crawl (see prepare)
-SIG_COL, SIG_EDGE = "#e3141b", "#5a0508"
-BUBBLE_PT2_S = 3.0             # bubble area (pt^2) per second lost per passing tram (centre view)
-BUBBLE_MIN_H = 6               # smoothed trams/hour through a junction needed to draw its bubble
-BUBBLE_LABEL_S = 45            # write the seconds next to bubbles at least this big
-N_LABELS = 14
-NODATA = "#b9b9b5"
-# static labels: (text, x, y, label offset in points) - the slow stretches from slow_running.py + top junctions
+MIN_TRAMS_H = 3                # smoothed trams/hour needed to MEASURE a cell (below: hold the last value)
+STOP_BEFORE, STOP_AFTER = 50, 100   # no slow-rolling measure around platforms (GPS smear, see docstring)
+HALT_KMH = 12                  # line interval slower than this = contains a stop / crawl
+INCIDENT_S = 8 * 60            # stand-still episodes longer than this = incidents, not drawn
+NEARSIDE_BACK_M = 30           # near-side platform red drawn this far before the junction's first signal
+MIN_VALID_SHARE = 0.25         # slow rolling needs this share of the cell's distance outside platform zones
+W_PT = 0.30                    # band width (pt, centre view) per second lost per 100 m
+W_CAP = 12                     # pt
+GAP_PT = 0.7                   # band starts this far from the track centreline
+COL_STOP, COL_SLOW = "#e8101a", "#1d5fe0"
+COL_NET = "#8d8e8a"
+# static labels: (text, x or junction name, y or None, label offset in points)
 LABELS = [("Most Gdański\n20 km/h zamiast 50", 637165, 490236, (28, 4)),
           ("wiadukt Al. Jerozolimskich\n(Muzeum Narodowe – Most Poniatowskiego)\n28–30 km/h", 638750, 487290, (6, -46)),
-          ("Rondo Dmowskiego", "Rondo Dmowskiego × Al. Jerozolimskie", None, (-70, -36)),   # name -> junction x, y
+          ("Rondo Dmowskiego", "Rondo Dmowskiego × Al. Jerozolimskie", None, (-70, -36)),
           ("Puławska × Rakowiecka", "Puławska × Rakowiecka × Goworka", None, (24, -14))]
 A_BG, A_WATER, A_RULE = BA.A_BG, BA.A_WATER, BA.A_RULE
-
-
-def width(n):
-    return LW_0 + LW_K * np.clip(n, 0, LW_CAP)
 
 
 def kernel(sigma):
@@ -82,14 +72,14 @@ def kernel(sigma):
     return (w / w.sum()).astype(np.float32)
 
 
-def spread_minutes(t0, dt, w, mins):
-    """Split intervals [t0, t0 + dt] at minute boundaries -> (minute index, seconds * w / dt); w = weight per interval."""
+def spread_minutes(t0, dt, mins):
+    """Split intervals [t0, t0 + dt] at minute boundaries -> (interval index, minute index, seconds)."""
     a, b = np.floor(t0 / 60).astype(np.int64), np.floor((t0 + dt - 1e-6) / 60).astype(np.int64)
     n = np.maximum(b - a + 1, 1)
     rep = np.repeat(np.arange(len(t0)), n)
     mi = a[rep] + np.arange(len(rep)) - np.repeat(np.cumsum(n) - n, n)
     sec = np.clip(np.minimum(t0[rep] + dt[rep], (mi + 1) * 60) - np.maximum(t0[rep], mi * 60), 0, None)
-    return rep, mi - mins[0], sec * (w / np.maximum(dt, 1e-9))[rep]
+    return rep, mi - mins[0], sec
 
 
 def prepare():
@@ -97,7 +87,7 @@ def prepare():
     geoms = T.shape_lines(shp)
     obs = pd.read_parquet(C.CACHE / f"trips_obs_{C.DATE}.parquet")
     ivall = pd.read_parquet(C.CACHE / f"intervals_{C.DATE}.parquet",
-                            columns=["trip_id", "t0", "dt", "m", "dm", "kmh", "stand", "zone", "anomaly"])
+                            columns=["trip_id", "t0", "dt", "m", "dm", "kmh", "stand", "zone", "anomaly", "episode"])
     ivall = ivall[~ivall.anomaly & (ivall.kmh <= MAX_KMH)].join(obs.set_index("trip_id").shape_id, on="trip_id")
     ns = pd.read_parquet(C.CACHE / f"net_samples_{C.DATE}.parquet", columns=["shape_id", "m", "x", "y", "heading", "street"])
     ns = ns[ns.shape_id.isin(set(obs.shape_id))].sort_values(["shape_id", "m"]).reset_index(drop=True)
@@ -108,7 +98,15 @@ def prepare():
     count = np.bincount(sh_codes)
     code = pd.Series(np.arange(len(sh_uni)), index=sh_uni)
 
-    # ideal time per 10 m sample (slow_running.py) and whether the sample counts for the speed ratio
+    def row_of(shape_ids, m):
+        """net-sample row of (shape, distance along it); -1 where the shape is not in the network."""
+        c = shape_ids.map(code).to_numpy()
+        ok = ~np.isnan(c)
+        ci = np.where(ok, c, 0).astype(np.int64)
+        r = start[ci] + np.clip(np.floor(np.asarray(m) / 10).astype(np.int64), 0, count[ci] - 1)
+        return np.where(ok, r, -1)
+
+    # ideal time per 10 m sample (slow_running.py) and whether the sample gets a slow-rolling measure
     rep_trip = obs.groupby("shape_id").trip_id.first()
     stop_m = {k: g.m.to_numpy() for k, g in st[st.trip_id.isin(rep_trip.values)].groupby("trip_id")}
     shape_stops = {sid: stop_m[t] for sid, t in rep_trip.items() if t in stop_m}
@@ -130,38 +128,21 @@ def prepare():
         d = mm[:, None] + 5 - sm[None, :]
         VALID[r0:r0 + len(mm)] &= ~np.any((d >= -STOP_BEFORE) & (d <= STOP_AFTER), axis=1)
     VALID &= np.isfinite(IDL)
-    print(f"ideal run on {bins.shape_id.nunique()} shapes; {VALID.mean():.0%} of samples count for the speed ratio")
+    print(f"ideal run on {bins.shape_id.nunique()} shapes; {VALID.mean():.0%} of samples get a slow-rolling measure")
 
-    # junctions + line stand-stills charged to the first junction downstream (corridors.py rule; j = -1: none)
-    J, JS, _ = CO.build_junctions(ns, geoms, shape_stops)
+    # halts (for the run ideal) and stand-stills (drawn where they happen), incidents out
     ivall["tc"] = pd.factorize(ivall.trip_id)[0].astype(np.int64)
-    # "halt" = stand-still OR an interval under HALT_KMH: with ~10 s GPS an interval mixing 10 s of red with a few
-    # metres of rolling averages > 5 km/h and passes as "moving" (Marszałkowska Centrum - Pl. Konstytucji: 35 % of
-    # the moving time is in intervals < 15 km/h). Steady restricted running (Most Gdański 20, switches ~18) stays above.
-    stand = ivall[(ivall.stand | (ivall.kmh < HALT_KMH)) & (ivall.zone == "line") & ivall.shape_id.notna()]
-    sj = np.full(len(stand), -1, np.int64)
-    pos = pd.Series(np.arange(len(stand)), index=stand.index)
-    for sid, js in JS.groupby("shape_id"):
-        s = stand[stand.shape_id == sid]
-        if s.empty:
-            continue
-        js = js.sort_values("lo")
-        lo, hi = js.lo.to_numpy(), js.hi.to_numpy()
-        kq = np.searchsorted(hi + CO.DOWN_M, s.m.to_numpy())
-        okq = kq < len(js)
-        k2 = np.where(okq, kq, 0)
-        okq &= s.m.to_numpy() >= lo[k2] - CO.UPSTREAM_M
-        sj[pos[s.index[okq]].to_numpy()] = js.j.to_numpy()[k2[okq]]
-    stand = stand.assign(j=sj)
-    skey = stand.tc.to_numpy() * 1e6 + stand.m.to_numpy()
-    so = np.argsort(skey)
-    skey, sjj = skey[so], sj[so]
+    ep = ivall[ivall.stand].groupby(["tc", "episode"]).dt.sum()
+    inc = ivall.set_index(["tc", "episode"]).index.isin(ep.index[ep > INCIDENT_S]) & ivall.stand.to_numpy()
+    print(f"incidents (stand-stills > {INCIDENT_S // 60} min): {ivall.dt[inc].sum() / 3600:.0f} tram-h left out")
+    ivall = ivall[~inc]
+    halts = ivall[(ivall.stand | (ivall.kmh < HALT_KMH)) & (ivall.zone == "line") & ivall.shape_id.notna()]
+    skey = np.sort(halts.tc.to_numpy() * 1e6 + halts.m.to_numpy())
 
-    # moving intervals -> 10 m pieces (bus_anim.expand, plus the sample row for the ideal time)
+    # moving intervals -> 10 m pieces (as bus_anim.expand) + static and run ideal per piece
     iv = ivall[~ivall.stand & (ivall.zone != "terminus")].copy()
     sc = iv.shape_id.map(code).to_numpy()
     iv = iv[~np.isnan(sc)].assign(sc=sc[~np.isnan(sc)].astype(np.int64))
-    iv["trip"] = iv.tc.astype(np.int32)
     m, dm, t0, dt = iv.m.to_numpy(), iv.dm.to_numpy(), iv.t0.to_numpy(), iv.dt.to_numpy()
     a0 = np.floor((m - dm / 2) / 10).astype(np.int64)
     n = np.maximum(np.ceil(dm / 10).astype(np.int64), 1)
@@ -172,20 +153,12 @@ def prepare():
     minute = ((t0[rep] + dt[rep] * (off + 0.5) / n[rep]) // 60).astype(np.int32)
     p_dt = (dt / n)[rep].astype(np.float32)
     p_dm = (dm / n)[rep].astype(np.float32)
-    trip = iv.trip.to_numpy()[rep]
-    cell = ckey[row]
+    trip = iv.tc.to_numpy()[rep]
     p_val = VALID[row]
     p_id = np.where(p_val, np.nan_to_num(IDL[row]) * p_dm / 10, 0).astype(np.float32)
     p_halt = ((iv.kmh.to_numpy() < HALT_KMH) & (iv.zone.to_numpy() == "line"))[rep]
     del rep, off, scr, a0, n
-    print(f"{len(iv):,} moving intervals -> {len(cell):,} 10 m pieces")
-
-    # RUN-SPECIFIC ideal: the static ideal stops only at platforms; a tram that halted at a red must also brake to 0
-    # and pull away again there. Ideal speed of each piece is capped by sqrt(2 a d) from this run's halts (d = distance
-    # to the next halt ahead / the last one behind). The extra time vs the static ideal = cost of that stop -> charged
-    # to the halt's junction; the speed ratio uses the run ideal, so blue = slow WITHOUT a stop explaining it.
-    # Pieces of the halt intervals themselves (crawl / stop mixed into one GPS interval) leave the ratio entirely.
-    pk = trip.astype(np.int64) * 1e6 + ns.m.to_numpy()[row] + 5
+    pk = trip * 1e6 + ns.m.to_numpy()[row] + 5
     i = np.searchsorted(skey, pk)
     ia, ib = np.minimum(i, len(skey) - 1), np.maximum(i - 1, 0)
     d_a = np.where((i < len(skey)) & (skey[ia] // 1e6 == pk // 1e6), skey[ia] - pk, np.inf)
@@ -193,15 +166,14 @@ def prepare():
     v_lim = np.minimum(np.sqrt(2 * C.IDEAL_DEC * np.maximum(d_a, 2.5)), np.sqrt(2 * C.IDEAL_ACC * np.maximum(d_b, 2.5)))
     v_st = 10 / np.where(p_val, np.nan_to_num(IDL[row], nan=1.0), 1.0)
     t_run = np.where(p_val, p_dm / np.minimum(v_st, v_lim), 0).astype(np.float32)
-    hj = np.where(d_a <= d_b, sjj[ia], sjj[ib])                             # the halt that constrains the piece
-    pen = np.where(p_halt, p_dt - p_id, t_run - p_id)                         # charged to the junction
-    gw = p_val & (hj >= 0) & (p_halt | (t_run > p_id + 1e-3))
-    go = pd.DataFrame({"j": hj[gw], "mi": minute[gw], "s": pen[gw].astype(np.float64)})
-    print(f"run ideal vs static ideal: +{(t_run - p_id)[p_val & ~p_halt].sum() / 3600:.0f} tram-h of braking / pulling "
-          f"away at halts; halt pieces {p_halt.mean():.0%}")
-    p_val = p_val & ~p_halt
-    p_id = np.where(p_val, t_run, 0).astype(np.float32)
-    del pk, i, ia, ib, d_a, d_b, v_lim, v_st, t_run, hj, pen, gw, row, p_halt
+    del pk, i, ia, ib, d_a, d_b, v_lim, v_st
+    # loss per piece: stops (halt crawl vs static ideal, braking / pulling away = run - static) and slow rolling
+    l_stop = np.where(p_val, np.where(p_halt, p_dt - p_id, t_run - p_id), 0).astype(np.float32)
+    l_slow = np.where(p_val & ~p_halt, p_dt - t_run, 0).astype(np.float32)
+    d_val = np.where(p_val & ~p_halt, p_dm, 0).astype(np.float32)
+    cell = ckey[row]
+    print(f"{len(iv):,} moving intervals -> {len(cell):,} 10 m pieces; braking / crawl at halts {l_stop.sum() / 3600:.0f} "
+          f"tram-h, slow rolling {l_slow.sum() / 3600:.0f} tram-h")
 
     cu, cn = np.unique(np.unique(cell * 32768 + trip) // 32768, return_counts=True)
     good = cu[cn >= MIN_TRIPS_DAY]
@@ -210,81 +182,70 @@ def prepare():
     nc = len(cells)
     mins = np.arange(T0 - KH_MIN, T1 + KH_MIN + 1)
     nm = len(mins)
-    k = np.searchsorted(good, cell)
-    ok = (k < nc) & (good[np.minimum(k, nc - 1)] == cell)
-    w = ok & (minute >= mins[0]) & (minute <= mins[-1])
+
+    def kidx(cl):
+        k = np.searchsorted(good, cl)
+        return np.where((k < nc) & (good[np.minimum(k, nc - 1)] == cl), k, -1)
+
+    k = kidx(cell)
+    w = (k >= 0) & (minute >= mins[0]) & (minute <= mins[-1])
     flat = k[w].astype(np.int64) * nm + (minute[w] - mins[0])
-    DT = np.zeros((nc, nm), np.float32); DI = np.zeros((nc, nm), np.float32); NB = np.zeros((nc, nm), np.float32)
-    add_flat(DT, flat, np.where(p_val[w], p_dt[w], 0)); add_flat(DI, flat, p_id[w])
+    tabs = {n_: np.zeros((nc, nm), np.float32) for n_ in ("D", "DV", "LS", "LW", "NB")}
+    add_flat(tabs["D"], flat, p_dm[w]); add_flat(tabs["DV"], flat, d_val[w])
+    add_flat(tabs["LS"], flat, l_stop[w]); add_flat(tabs["LW"], flat, l_slow[w])
+    ok = k >= 0
     o = np.lexsort((minute[ok], trip[ok], k[ok]))                          # first passage per (cell, tram)
     kk, tt, mm = k[ok][o], trip[ok][o], minute[ok][o]
     first = np.r_[True, (kk[1:] != kk[:-1]) | (tt[1:] != tt[:-1])]
     wf = first & (mm >= mins[0]) & (mm <= mins[-1])
-    add_flat(NB, kk[wf].astype(np.int64) * nm + (mm[wf] - mins[0]))
-    # city-wide slow-running excess per minute (all pieces with an ideal, not only drawn cells)
-    ex = np.zeros(nm)
-    wv = p_val & (minute >= mins[0]) & (minute <= mins[-1])
-    np.add.at(ex, minute[wv] - mins[0], (p_dt[wv] - p_id[wv]).astype(np.float64))
-    del cell, minute, p_dt, p_dm, trip, p_val, p_id, k, ok, w, flat, o, kk, tt, mm
+    add_flat(tabs["NB"], kk[wf].astype(np.int64) * nm + (mm[wf] - mins[0]))
+    del cell, minute, p_dt, p_dm, trip, p_val, p_id, p_halt, t_run, l_stop, l_slow, d_val, k, w, flat, o, kk, tt, mm, row
     gc.collect()
-    print(f"{nc:,} cells >= {MIN_TRIPS_DAY} trams/day")
 
-    W = BA.pool_matrix(ckey, sh_codes, cells)
-    DT = (W @ DT).astype(np.float32); DI = (W @ DI).astype(np.float32)
-    has_ideal = np.asarray(DI.sum(1)).ravel() > 0
-    paths = BA.cell_paths(ns, ckey, cells, obs, cells.index, offset=OFFSET_M)
-
-    # ---- time lost at each junction per minute: red on the track + red hidden in near-side platform dwell +
-    #      braking / pulling away around those stand-stills; divided by the trams PASSING the junction
-    sa = stand[stand.stand & (stand.j >= 0)]          # full time of real stand-stills; slow halts via their excess
+    # standing outside platforms, at the place the tram stood
+    sl = ivall[ivall.stand & (ivall.zone == "line") & ivall.shape_id.notna()]
+    r = row_of(sl.shape_id, sl.m.to_numpy())
+    sk = np.where(r >= 0, kidx(ckey[np.maximum(r, 0)]), -1)
+    rep, mi, sec = spread_minutes(sl.t0.to_numpy(), sl.dt.to_numpy(), mins)
+    okm = (sk[rep] >= 0) & (mi >= 0) & (mi < nm)
+    add_flat(tabs["LS"], sk[rep][okm].astype(np.int64) * nm + mi[okm], sec[okm])
+    print(f"standing outside platforms: {sl.dt.sum() / 3600:.0f} tram-h ({sec[okm].sum() / 3600:.0f} h on drawn cells)")
+    # near-side platform red: at the platform just before the junction, just before the tram reaches it
+    J, JS, _ = CO.build_junctions(ns, geoms, shape_stops)
     nr = pd.read_parquet(C.CACHE / f"nearside_runs_{C.DATE}.parquet")
     nr = nr[nr.hidden_s > 0].merge(JS[["shape_id", "j", "lo"]], on=["shape_id", "j"])
-    ivt = ivall.sort_values(["trip_id", "t0"])
+    ivt = ivall[ivall.trip_id.isin(set(nr.trip_id))].sort_values(["trip_id", "t0"])
     tpos = {t: (g.m.to_numpy(), (g.t0 + g.dt / 2).to_numpy()) for t, g in ivt.groupby("trip_id")}
     nr["t_lo"] = [np.interp(lo, *tpos[t]) if t in tpos else np.nan for t, lo in zip(nr.trip_id, nr.lo)]
     nr = nr.dropna(subset=["t_lo"])
-    wait = pd.concat([pd.DataFrame({"j": sa.j, "t0": sa.t0, "dt": sa.dt}),
-                      pd.DataFrame({"j": nr.j, "t0": nr.t_lo - nr.hidden_s, "dt": nr.hidden_s})], ignore_index=True)
-    print(f"lost at junctions: {sa.dt.sum() / 3600:.0f} tram-h standing on the track + {nr.hidden_s.sum() / 3600:.0f} h "
-          f"at near-side platforms + {go.s.sum() / 3600:.0f} h crawling, braking, pulling away")
-    # passes: every observed trip that runs through the junction window, at the time it reaches the junction
-    ps = []
-    jsb = {s: g for s, g in JS.groupby("shape_id")}
-    for tr in obs[obs.shape_id.isin(jsb)].itertuples():
-        if tr.trip_id not in tpos:
-            continue
-        g = jsb[tr.shape_id]
-        g = g[(tr.m_first < g.lo - CO.UPSTREAM_M) & (tr.m_last > g.hi + CO.DOWN_M)]
-        if len(g):
-            ps.append(pd.DataFrame({"j": g.j.to_numpy(), "t": np.interp(g.lo.to_numpy(), *tpos[tr.trip_id])}))
-    ps = pd.concat(ps, ignore_index=True)
-    ju = np.sort(ps.j.unique())
-    WJ = np.zeros((len(ju), nm), np.float32)
-    NJ = np.zeros((len(ju), nm), np.float32)
-    wait = wait[wait.j.isin(ju)]
-    rep, mi, sec = spread_minutes(wait.t0.to_numpy(), wait.dt.to_numpy(), wait.dt.to_numpy(), mins)
-    okm = (mi >= 0) & (mi < nm)
-    add_flat(WJ, np.searchsorted(ju, wait.j.to_numpy()[rep[okm]]) * nm + mi[okm], sec[okm])
-    go = go[go.j.isin(ju) & (go.mi >= mins[0]) & (go.mi <= mins[-1])]
-    add_flat(WJ, np.searchsorted(ju, go.j.to_numpy()) * nm + (go.mi.to_numpy() - mins[0]), go.s.to_numpy())
-    pm = (ps.t.to_numpy() // 60).astype(np.int64) - mins[0]
-    okp = (pm >= 0) & (pm < nm)
-    add_flat(NJ, np.searchsorted(ju, ps.j.to_numpy()[okp]) * nm + pm[okp])
-    JX = J.loc[ju, ["x", "y", "name"]].reset_index()
-    JX["s_tram"] = WJ.sum(1) / np.maximum(NJ.sum(1), 1)
-    JX["trams"] = NJ.sum(1)
-    return cells, mins, DT, DI, NB, ex, paths, has_ideal, WJ, NJ, JX
+    r = row_of(nr.shape_id, (nr.lo - NEARSIDE_BACK_M).to_numpy())
+    nk = np.where(r >= 0, kidx(ckey[np.maximum(r, 0)]), -1)
+    rep, mi, sec = spread_minutes((nr.t_lo - nr.hidden_s).to_numpy(), nr.hidden_s.to_numpy(), mins)
+    okm = (nk[rep] >= 0) & (mi >= 0) & (mi < nm)
+    add_flat(tabs["LS"], nk[rep][okm].astype(np.int64) * nm + mi[okm], sec[okm])
+    print(f"near-side platform red: {nr.hidden_s.sum() / 3600:.0f} tram-h")
+
+    strip = (tabs["LS"].sum(0), tabs["LW"].sum(0))                         # city-wide, own cells, before pooling
+    Wm = BA.pool_matrix(ckey, sh_codes, cells)
+    for n_ in tabs:
+        tabs[n_] = (Wm @ tabs[n_]).astype(np.float32)
+    paths, nb = BA.cell_paths(ns, ckey, cells, obs, cells.index, offset=0, ends=True)
+    kk = cells.k
+    nbk = np.array([[kk.get(a, -1), kk.get(b, -1)] for a, b in nb], np.int64)   # prev / next cell row (-1: none)
+    return cells, mins, tabs, strip, paths, nbk, J
 
 
-def frames(DT, DI, NB, has_ideal, mins):
+def frames(tabs, mins):
+    """s lost per tram per 100 m: stops (LS / all distance) and slow rolling (LW / distance with a measure)."""
     k = kernel(SIGMA_MIN)
     sm = lambda A: convolve1d(A, k, axis=1, mode="constant")
     f = (mins >= T0) & (mins <= T1)
-    dt, di, nbh = sm(DT)[:, f], sm(DI)[:, f], sm(NB)[:, f] * 60
-    ok = (nbh >= MIN_TRAMS_H) & (dt > 0) & (di > 0) & has_ideal[:, None]
-    ratio = np.where(ok, di / np.maximum(dt, 1e-9), np.nan).astype(np.float32)
-    R = pd.DataFrame(ratio.T).ffill(limit=HOLD_MIN).to_numpy().T.astype(np.float16)
-    return R, nbh.astype(np.float16), mins[f]
+    D, DV, LS, LW, NB = (sm(tabs[n])[:, f] for n in ("D", "DV", "LS", "LW", "NB"))
+    meas = (NB * 60 >= MIN_TRAMS_H) & (D > 0)
+    hold = lambda A: pd.DataFrame(A.T).ffill(limit=HOLD_MIN).fillna(0).to_numpy().T.clip(0).astype(np.float16)
+    stop = hold(np.where(meas, 100 * LS / np.maximum(D, 1e-9), np.nan))
+    slow = hold(np.where(meas & (DV >= MIN_VALID_SHARE * D), 100 * LW / np.maximum(DV, 1e-9), np.nan))
+    return stop, slow, mins[f]
 
 
 def main():
@@ -294,22 +255,18 @@ def main():
     a = ap.parse_args()
     assert C.MODE == "tram", "tram mode only (unset TA_MODE)"
 
-    cells, mins, DT, DI, NB, EX, paths, has_ideal, WJ, NJ, JX = prepare()
-    R, NBH, fmins = frames(DT, DI, NB, has_ideal, mins)
-    del DT, DI, NB; gc.collect()
+    cells, mins, tabs, (sl_tot, sw_tot), paths, nbk, J = prepare()
+    S_STOP, S_SLOW, fmins = frames(tabs, mins)
+    del tabs; gc.collect()
     f = (mins >= T0) & (mins <= T1)
-    kj = kernel(SIGMA_J)
-    wj = convolve1d(WJ, kj, axis=1, mode="constant")[:, f]
-    nj = convolve1d(NJ, kj, axis=1, mode="constant")[:, f]
-    jw = np.where(nj * 60 >= BUBBLE_MIN_H, wj / np.maximum(nj, 1e-9), 0).clip(0)    # s lost per passing tram
-    lights = convolve1d(WJ.sum(0), kernel(SIGMA_MIN), mode="constant")[f] / 60
-    slow = np.convolve(EX / 60, kernel(SIGMA_MIN), mode="same")[f]
+    k15 = kernel(SIGMA_MIN)
+    st_stop = np.convolve(sl_tot / 60, k15, mode="same")[f]
+    st_slow = np.convolve(sw_tot / 60, k15, mode="same")[f].clip(0)
     keep = np.array([p is not None and len(p) >= 2 for p in paths])
     i8 = int(np.flatnonzero(fmins == 8 * 60)[0])
-    print(f"cells drawn {keep.sum():,}, coloured at 8:00 {np.isfinite(R[keep, i8].astype(float)).sum():,}; "
-          f"max s/tram at one junction {jw.max():.0f}; city-wide at 8:00: lights {lights[i8]:.0f}, slow {slow[i8]:.0f}")
-    top = JX.assign(peak=jw.max(1)).sort_values("s_tram", ascending=False)
-    print(top[top.trams >= 300].head(12)[["name", "trams", "s_tram", "peak"]].round(1).to_string(index=False))
+    q = lambda A: np.percentile(A[keep, i8].astype(float), [50, 90, 99, 100]).round(1)
+    print(f"cells drawn {keep.sum():,}; s/100 m at 8:00 p50/p90/p99/max  stops {q(S_STOP)}  slow {q(S_SLOW)}; "
+          f"city-wide at 8:00: stops {st_stop[i8]:.0f}, slow {st_slow[i8]:.0f} trams")
 
     if VIEWS[a.view]:
         cx, cy, half, sc = VIEWS[a.view]
@@ -320,100 +277,105 @@ def main():
         wd = max(x1 - x0, (y1 - y0) / AX_RATIO) * 1.04
         bounds = ((x0 + x1) / 2 - wd / 2, (y0 + y1) / 2 - wd * AX_RATIO / 2, (x0 + x1) / 2 + wd / 2, (y0 + y1) / 2 + wd * AX_RATIO / 2)
         sc = 0.6
+    mpp = (bounds[2] - bounds[0]) / (0.96 * 8 * 72)                         # metres per point on the map
     water = P.context_layers(bounds)
 
     fig = plt.figure(figsize=(8, 10), dpi=135, facecolor=A_BG)
     fig.text(0.06, 0.965, "Gdzie tracą czas\nwarszawskie tramwaje", fontsize=24, fontweight=800, family=P.HEAD,
              va="top", color=INK, linespacing=1.1)
     fig.text(0.06, 0.884, "Wtorek 24.11.2026, cała doba w 36 sekund.", fontsize=10.5, color=INK2, va="top")
-    cb = fig.add_axes([0.06, 0.832, 0.40, 0.009])
-    cb.imshow(np.linspace(0, 1, 256)[None, :], aspect="auto", cmap=RAMP_SLOW, extent=[0.3, 1.0, 0, 1])
-    cb.set_yticks([]); cb.set_xticks([0.3, 0.5, 0.7, 0.9])
-    cb.set_xticklabels(["30%", "50%", "70%", "90%"], fontsize=8, color=INK2)
-    cb.tick_params(length=0, pad=2)
-    for sp in cb.spines.values():
-        sp.set_visible(False)
-    cb.set_title("prędkość jazdy wobec możliwej (ciemne = wolna jazda)", fontsize=8.6, color=INK2, loc="left", pad=3)
-    fig.text(0.56, 0.853, "tramwajów na godzinę", fontsize=8.6, color=INK2, va="center")
-    for j, nn in enumerate((5, 20, 40)):
-        x = 0.56 + j * 0.13
-        fig.add_artist(plt.Line2D([x, x + 0.04], [0.836, 0.836], lw=width(nn) * sc, color="#6f706c",
+    fig.text(0.06, 0.848, "Strata czasu wobec jazdy w idealnych warunkach na danym odcinku "
+             "(50 km/h, łuki, rozjazdy, hamowanie na przystankach).\nKażdy kierunek po swojej prawej stronie toru; "
+             "grubość = sekundy straty na 100 m, na każdy tramwaj.", fontsize=8.4, color=INK2, va="top", linespacing=1.3)
+    for j, (col, lab) in enumerate([(COL_STOP, "zatrzymania: czerwone światła, hamowanie i ruszanie"),
+                                    (COL_SLOW, "wolna jazda: ograniczenia prędkości, wleczenie się")]):
+        y = 0.808 - j * 0.019
+        fig.add_artist(plt.Line2D([0.06, 0.10], [y, y], lw=5, color=col, solid_capstyle="butt", transform=fig.transFigure))
+        fig.text(0.11, y, lab, fontsize=8.4, color=INK2, va="center")
+    fig.text(0.66, 0.808, "s / 100 m", fontsize=8.4, color=INK2, va="center")
+    for j, nn in enumerate((5, 10, 20)):
+        x = 0.66 + j * 0.095
+        fig.add_artist(plt.Line2D([x, x + 0.035], [0.789, 0.789], lw=min(W_PT * nn, W_CAP) * sc, color="#5d5e5a",
                                   solid_capstyle="butt", transform=fig.transFigure))
-        fig.text(x + 0.047, 0.836, f"{nn}", fontsize=8.3, color=INK2, va="center")
-    fig.text(0.06, 0.800, "strata na skrzyżowaniu, średnio na przejeżdżający tramwaj\n"
-             "(czerwone światło na torze i przy peronie + hamowanie i ruszanie)",
-             fontsize=8.6, color=INK2, va="center", linespacing=1.25)
-    for j, nn in enumerate((15, 30, 60)):
-        x = 0.63 + j * 0.105
-        fig.add_artist(plt.Line2D([x], [0.800], marker="o", ms=np.sqrt(BUBBLE_PT2_S * sc * nn), mfc=SIG_COL,
-                                  mec=SIG_EDGE, mew=0.6, ls="", alpha=0.85, transform=fig.transFigure))
-        fig.text(x + 0.032, 0.800, f"{nn} s", fontsize=8.3, color=INK2, va="center")
+        fig.text(x + 0.04, 0.789, f"{nn}", fontsize=8.3, color=INK2, va="center")
     clock = fig.text(0.94, 0.965, "", fontsize=30, fontweight=800, family=P.HEAD, ha="right", va="top", color=INK)
 
-    ax = fig.add_axes([0.02, 0.175, 0.96, 0.612]); ax.set_aspect("equal"); ax.axis("off"); ax.set_facecolor(A_BG)
+    ax = fig.add_axes([0.02, 0.175, 0.96, 0.592]); ax.set_aspect("equal"); ax.axis("off"); ax.set_facecolor(A_BG)
+    bounds = (bounds[0], (bounds[1] + bounds[3]) / 2 - (bounds[3] - bounds[1]) * 0.592 / 0.612 / 2,
+              bounds[2], (bounds[1] + bounds[3]) / 2 + (bounds[3] - bounds[1]) * 0.592 / 0.612 / 2)
     if len(water):
         water.plot(ax=ax, color=A_WATER, linewidth=0, zorder=1)
     BA.draw_roads(ax, bounds)
-    segs = [p for p, k in zip(paths, keep) if k]
     idx = np.flatnonzero(keep)
-    lc = LineCollection(segs, linewidths=0.5, colors=NODATA, capstyle="butt", zorder=3)
-    ax.add_collection(lc)
-    jin = ((JX.x >= bounds[0] - 200) & (JX.x <= bounds[2] + 200) & (JX.y >= bounds[1] - 200) & (JX.y <= bounds[3] + 200)).to_numpy()
-    scat = ax.scatter(JX.x[jin], JX.y[jin], s=0, c=SIG_COL, edgecolors=SIG_EDGE, linewidths=0.6, alpha=0.85, zorder=5)
-    jxy = JX[jin][["x", "y"]].to_numpy()
-    halo2 = [matplotlib.patheffects.withStroke(linewidth=2.2, foreground=A_BG)]
-    blabels = [ax.text(0, 0, "", fontsize=7.4 * max(sc, 0.8), fontweight=700, color=SIG_EDGE, va="center", ha="left",
-                       zorder=6, path_effects=halo2, clip_on=True) for _ in range(N_LABELS)]
+    base = [paths[j] for j in idx]
+    ax.add_collection(LineCollection(base, linewidths=0.55 * max(sc, 0.8), colors=COL_NET, capstyle="butt", zorder=3))
+    # right-hand normals per path point (direction of travel = order of the samples)
+    nrm = []
+    for p in base:
+        g = np.gradient(p, axis=0)
+        g /= np.maximum(np.hypot(g[:, 0], g[:, 1]), 1e-9)[:, None]
+        nrm.append(np.column_stack([g[:, 1], -g[:, 0]]))
+    PP, NN = np.concatenate(base), np.concatenate(nrm)
+    npt = np.array([len(p) for p in base])
+    cut = np.cumsum(npt)[:-1]
+    pc_id = np.repeat(np.arange(len(base)), npt)                            # drawn-cell index of every point
+    s_pt = np.concatenate([np.linspace(0, 1, n) for n in npt])              # position along the cell path 0..1
+    pos = np.full(len(paths), -1); pos[idx] = np.arange(len(idx))
+    prv, nxt = nbk[idx, 0], nbk[idx, 1]
+    prv = np.where(prv >= 0, pos[np.maximum(prv, 0)], -1); nxt = np.where(nxt >= 0, pos[np.maximum(nxt, 0)], -1)
+    pc_slow = PolyCollection([], facecolors=COL_SLOW, edgecolors="none", zorder=4)
+    pc_stop = PolyCollection([], facecolors=COL_STOP, edgecolors="none", zorder=5)
+    ax.add_collection(pc_slow); ax.add_collection(pc_stop)
     halo = [matplotlib.patheffects.withStroke(linewidth=2.6, foreground=A_BG)]
     for txt, x, y, (ox, oy) in LABELS:
         if y is None:
-            x, y = JX.loc[JX.name == x, ["x", "y"]].to_numpy()[0]
+            x, y = J.loc[J.name == x, ["x", "y"]].to_numpy()[0]
         if bounds[0] < x < bounds[2] and bounds[1] < y < bounds[3]:
             ax.annotate(txt, (x, y), xytext=(ox * sc, oy * sc), textcoords="offset points", fontsize=7.6 * max(sc, 0.8),
                         color=INK, fontweight=600, va="center", zorder=7, path_effects=halo,
                         arrowprops=dict(arrowstyle="-", color=INK, lw=0.6, shrinkA=0, shrinkB=3))
     ax.set_xlim(bounds[0], bounds[2]); ax.set_ylim(bounds[1], bounds[3])
 
-    sx =fig.add_axes([0.08, 0.065, 0.86, 0.075])
+    sx = fig.add_axes([0.08, 0.065, 0.86, 0.075])
     tt = fmins / 60
-    sx.stackplot(tt, lights, slow.clip(0), colors=["#ee8a8c", "#8fb4dd"], lw=0)
-    sx.plot(tt, lights, color=SIG_COL, lw=1.1)
-    sx.plot(tt, lights + slow.clip(0), color="#1c3d8c", lw=1.1)
+    sx.stackplot(tt, st_slow, st_stop, colors=["#8fb0ee", "#f08a8e"], lw=0)
+    sx.plot(tt, st_slow, color=COL_SLOW, lw=1.1)
+    sx.plot(tt, st_slow + st_stop, color=COL_STOP, lw=1.1)
     cur = sx.axvline(T0 / 60, color=INK, lw=1.2)
-    sx.set_xlim(T0 / 60, T1 / 60); sx.set_ylim(0, (lights + slow.clip(0)).max() * 1.15)
+    sx.set_xlim(T0 / 60, T1 / 60); sx.set_ylim(0, (st_stop + st_slow).max() * 1.15)
     sx.set_xticks(range(6, 24, 2)); sx.set_xticklabels([f"{h}:00" for h in range(6, 24, 2)], fontsize=8)
     sx.tick_params(axis="y", labelsize=7.5, length=0); sx.tick_params(axis="x", length=0)
     for s in sx.spines.values():
         s.set_visible(False)
     sx.grid(axis="y", color=A_RULE, lw=0.5); sx.set_facecolor(A_BG)
-    sx.set_title("Cała sieć: ile tramwajów naraz traci czas — czerwone: czeka na zielone, niebieskie: wolna jazda",
+    sx.set_title("Cała sieć: ile tramwajów naraz traci czas (czerwone: zatrzymania, niebieskie: wolna jazda)",
                  fontsize=8.6, color=INK2, loc="left", pad=4)
     fig.text(0.06, 0.012, "Dane: GPS tramwajów ZTM, rozkład GTFS (mkuran.pl), OpenStreetMap · wtorek 24.11.2026 · "
-             "jazda możliwa: 50 km/h, łuki, rozjazdy 15 km/h", fontsize=7.4, color="#5d5e5a", va="bottom")
+             "bez awarii > 8 min", fontsize=7.4, color="#5d5e5a", va="bottom")
 
-    nodata = np.array(matplotlib.colors.to_rgba(NODATA))
+    def taper(wc):
+        """Per-point width: cell value in the middle of its path, mean with the neighbour cell at each end."""
+        w0 = (wc + np.where(prv >= 0, wc[np.maximum(prv, 0)], wc)) / 2
+        w1 = (wc + np.where(nxt >= 0, wc[np.maximum(nxt, 0)], wc)) / 2
+        a, c, b = w0[pc_id], wc[pc_id], w1[pc_id]
+        return np.where(s_pt < 0.5, a + (c - a) * s_pt * 2, c + (b - c) * (s_pt - 0.5) * 2)
+
+    def polys(inner_pt, outer_pt, wc):
+        """Band between inner and outer offsets (pt, per point) on the right of travel; empty cells skipped."""
+        e_in = np.split(PP + NN * (inner_pt * mpp)[:, None], cut)
+        e_out = np.split(PP + NN * (outer_pt * mpp)[:, None], cut)
+        return [np.concatenate([e_in[j], e_out[j][::-1]]) for j in np.flatnonzero(wc > 0.05)]
 
     def draw(i):
-        ratio, nb = R[idx, i].astype(np.float32), NBH[idx, i].astype(np.float32)
-        has = ~np.isnan(ratio)
-        col = np.where(has[:, None], RAMP_SLOW(RATIO_NORM(np.clip(np.nan_to_num(ratio, nan=1), 0.3, 1.0))), nodata)
-        lw = np.where(has, width(nb) * sc, np.where(nb > 0.5, width(nb) * sc * 0.6, 0.3 * sc))
-        order = np.lexsort((-np.nan_to_num(ratio, nan=2), has))           # grey first, slowest on top
-        lc.set_segments([segs[j] for j in order]); lc.set_color(col[order]); lc.set_linewidth(lw[order])
-        v = jw[jin, i]
-        scat.set_sizes(BUBBLE_PT2_S * sc * np.minimum(v, 120))
-        big = [b for b in np.argsort(-v)[:N_LABELS] if v[b] >= BUBBLE_LABEL_S]
-        for tx, b in zip(blabels, big + [None] * N_LABELS):
-            if b is None:
-                tx.set_text("")
-                continue
-            r_m = np.sqrt(BUBBLE_PT2_S * sc * v[b]) / 2 + 2                     # radius in points + gap
-            tx.set_position(jxy[b]); tx.set_text(f"{v[b]:.0f} s")
-            tx.set_transform(ax.transData + matplotlib.transforms.ScaledTranslation(r_m / 72, 0, fig.dpi_scale_trans))
+        ws = taper(np.minimum(S_SLOW[idx, i].astype(np.float32) * W_PT, W_CAP) * sc)
+        wr = taper(np.minimum(S_STOP[idx, i].astype(np.float32) * W_PT, W_CAP) * sc)
+        cs = np.bincount(pc_id, ws, len(base)); cr = np.bincount(pc_id, wr, len(base))
+        pc_slow.set_verts(polys(GAP_PT + 0 * ws, GAP_PT + ws, cs))
+        pc_stop.set_verts(polys(GAP_PT + ws, GAP_PT + ws + wr, cr))
         t = fmins[i]
         clock.set_text(f"{t // 60}:{t % 60:02d}")
         cur.set_xdata([t / 60, t / 60])
-        return lc, scat, clock, cur, *blabels
+        return pc_slow, pc_stop, clock, cur
 
     outdir = C.OUT / "anim"
     outdir.mkdir(parents=True, exist_ok=True)
