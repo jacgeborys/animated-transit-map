@@ -44,7 +44,7 @@ KH_MIN = 45
 CLOSE_MIN_SCHED_H = 4          # closure: >= this many buses/hour SCHEDULED ...
 CLOSE_MAX_SHARE = 0.2          # ... but < 20 % of them observed ...
 CLOSE_MIN_MIN = 30             # ... for >= 30 minutes, agreed by >= 60 % of the pooled neighbours
-CLOSED_COL = "#4a4a47"
+CLOSED_COL = "#ecece8"              # closed stretch: solid pale grey, lighter than the background = "switched off"
 HOLD_MIN = 60                   # keep the last measured colour this long when no bus passes
 STEP_MIN = 1
 T0, T1 = 5 * 60, 23 * 60
@@ -447,9 +447,9 @@ def main():
     idx = np.flatnonzero(keep)
     lc = LineCollection(segs, linewidths=0.5, colors=NODATA, capstyle="butt", zorder=3)
     ax.add_collection(lc)
-    lcc = LineCollection([], linewidths=1.3 * lw_scale, colors=CLOSED_COL, linestyles=(0, (2, 1.6)), capstyle="butt", zorder=4)
+    lcc = LineCollection([], linewidths=1.6 * lw_scale, colors=CLOSED_COL, capstyle="butt", zorder=4)
     ax.add_collection(lcc)
-    fig.add_artist(plt.Line2D([0.56, 0.60], [0.762, 0.762], lw=1.3, color=CLOSED_COL, linestyle=(0, (2, 1.6)),
+    fig.add_artist(plt.Line2D([0.56, 0.60], [0.762, 0.762], lw=1.6, color=CLOSED_COL,
                               transform=fig.transFigure))
     fig.text(0.607, 0.762, "brak autobusów mimo rozkładu (zamknięcie, objazd)", fontsize=8, color=INK2, va="center")
     ax.set_xlim(bounds[0], bounds[2]); ax.set_ylim(bounds[1], bounds[3])

@@ -239,8 +239,8 @@ Bash: `TA_MODE=bus py -3.11 <script>`; PowerShell: `$env:TA_MODE='bus'; py -3.11
   bus_corridors.py (charts: candidates 92 -> 96, without lane 277 -> 303 bus-h/day, top 5 unchanged).
   **Closures (7.12)**: scheduled passages per cell & minute from GTFS (every trip, timetable interpolated along its
   shape); closed = >= 4 buses/h scheduled, < 20 % of them matched AND < 20 % as distinct vehicles in the RAW GPS of
-  the 80 m square, >= 30 min, >= 60 % of pooled neighbours agree, network-wide flags > 5 % = feed gap. Drawn dashed
-  dark ("brak autobusów mimo rozkładu"), logged to `_output/bus/closures_<date>.csv`. Without the raw-GPS test it
+  the 80 m square, >= 30 min, >= 60 % of pooled neighbours agree, network-wide flags > 5 % = feed gap. Drawn as a
+  solid pale-grey line ("brak autobusów mimo rozkładu"), logged to `_output/bus/closures_<date>.csv`. Without the raw-GPS test it
   flagged 44 "closures", mostly peak-hour streets where buses WERE there but unmatched (> 25 min late). 24.11: one
   event - Al. Ujazdowskie + Belwederska both ways 11:56-14:09 (~3 km); buses queue at its northern end.
   The Trasa W-Z tunnel has no GPS (stays grey).
@@ -265,6 +265,42 @@ entered the top 6 at 10.8 bus-h/day once late buses were kept; queue before Wols
 day for roadworks), Al. Armii Ludowej W (has a lane, still 18 → 10 km/h), Al. Jerozolimskie W Muzeum Narodowe →
 Pl. Starynkiewicza (lane on most of it), Żwirki i Wigury S, Bitwy Warszawskiej 1920 r. SE, Targowa NW, Światowida.
 Known gaps: one weekday only; northbound Al. Prymasa Tysiąclecia mid-section runs on a differently named OSM way (no data there).
+
+## Part 6 — congestion animation (`bus_anim.py`) and how to do the same for trams
+
+**Run (buses):** `TA_MODE=bus py -3.11 bus_anim.py --view centre|city [--stills 8:00,12:30]`
+(PowerShell: `$env:TA_MODE='bus'`). Needs `match_trips.py` + `network.py` in bus mode. ~1 min prep + ~8–10 min render
+per view → `_output/bus/anim/autobusy_korki_<view>.mp4` (git-ignored) and `still_<view>_HHMM.png`. Optional
+`TA_MEM_SHARE` (default 0.4 of free RAM). Method, parameters and every fix so far: Part 5, "Animation".
+
+What a frame shows (final state 7.12.2026):
+- 80 m directional cells along the real routes (right-hand offset 14 m), pooled with route neighbours (~240 m)
+- colour = speed without platform dwell / the stretch's free flow (2nd–4th fastest hours with ≥ 2 vehicles/h),
+  continuous violet → yellow ramp on grey (colour-blind safe), Gaussian smoothing σ 15 min centred on the clock,
+  colour held ≤ 60 min between vehicles; width = vehicles/hour (near-proportional)
+- closures (timetable vs matched vs raw GPS, Part 5) drawn as a **solid pale-grey** line (`CLOSED_COL #ecece8`,
+  lighter than the background = "switched off"); legend "brak autobusów mimo rozkładu (zamknięcie, objazd)"
+- background: OSM roads hierarchy 1–5; bottom strip: city-wide vehicles "standing in traffic" (signed excess / 60)
+
+### Tram version — checklist
+Inputs already exist for trams in `_cache/` (tram mode = default): `intervals_`, `net_samples_`, `trips_obs_`,
+`tram_fixes_<date>.parquet` + GTFS caches. Tram matching keeps `LATE_S` = 25 min (trams are rarely later; check the
+lateness p99 as in Part 5 before reusing). Suggested approach: make `bus_anim.py` mode-aware (or copy to
+`tram_anim.py`) rather than duplicating the pipeline:
+1. Remove `assert C.MODE == "bus"`; outputs then go to `_output/anim/` automatically (`C.OUT / "anim"`).
+2. Polish texts by mode: title ("Tramwaje …"), subtitle "prędkość tramwaju", width key "tramwajów na godzinę",
+   closure legend "brak tramwajów mimo rozkładu", strip title, footer "GPS tramwajów ZTM", file prefix
+   `tramwaje_…` (lines ~420–503 in `bus_anim.py`, all hard-coded Polish strings).
+3. Delete the unused `D = json.loads(... corridors_<date>.json)` (only the old bus-route background used it).
+4. Widths: busiest tram streets carry ~40–60 trams/h vs 150–300 buses/h → raise `LW_K` (≈ ×2.5) or lower the cap,
+   and change the width key from (10, 50, 150) to e.g. (5, 20, 50).
+5. Thresholds: `MIN_TRIPS_DAY` 40 and `MIN_BUSES_H` 3 (vehicles/h) are fine for trams; `CLOSE_*` too.
+6. Background: consider tram tracks instead of / on top of roads (`D:\QGIS\osm_basemap\warsaw\railways.gpkg`,
+   `railway=tram`) so the network reads as rails.
+7. Interpretation differs: tram delay is mostly signals / priority (Parts 2–4), not traffic queues; "speed vs the
+   stretch's fastest hours" shows peak-hour variation only. Wording: "gdzie tramwaje zwalniają" rather than "w korkach".
+8. Check first with `--stills 8:00,12:30` and one contact sheet; tram stops are often near-side of junctions, so
+   expect dwell-adjacent dark spots (platform dwell itself is excluded as for buses).
 
 ## Next
 Buses: a second weekday (+ Saturday) to separate one-off works from daily congestion; bus junction movements / signal
