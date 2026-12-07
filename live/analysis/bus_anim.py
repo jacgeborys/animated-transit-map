@@ -67,6 +67,22 @@ NODATA = "#b9b9b5"
 # frame colours (grey background)
 A_BG, A_NET, A_WATER, A_RULE = "#c6c6c2", "#d9d9d5", "#a9bac6", "#b4b4b0"
 
+# ---------------------------------------------------------------- theme: TA_THEME=dark -> near-black, jams GLOW
+THEME = os.environ.get("TA_THEME", "grey").lower()
+DARK = THEME == "dark"
+SUFFIX = "_dark" if DARK else ""
+K_WKEY, K_FOOT, K_FILL, K_LINE, K_CB = "#6f706c", "#5d5e5a", "#b59ac4", "#5b1a8e", "prędkość wobec jazdy bez korków (ciemne = stoi)"
+GLOW_BELOW = 0.55                                   # dark theme: halo under stretches slower than 55 % of free flow
+if DARK:
+    # lightness RISES towards "stuck" (index 0 = stuck, as for the grey ramp): pale yellow ... deep indigo
+    RAMP_STUCK = LinearSegmentedColormap.from_list("stuck_dark", ["#fff3c4", "#ffd35a", "#fb8a3c", "#e8475c", "#b02f8a",
+                                                                  "#6a2c91", "#2c3170"])
+    NODATA, CLOSED_COL = "#2e3038", "#4b4e58"
+    A_BG, A_NET, A_WATER, A_RULE = "#0e0f14", "#1d1f26", "#16202c", "#2a2c34"
+    INK, INK2 = "#f1f1f3", "#b4b6be"
+    K_WKEY, K_FOOT, K_FILL, K_LINE, K_CB = "#9a9ca5", "#7d808a", "#4a2346", "#ff6a7a", "prędkość wobec jazdy bez korków (jasne = stoi)"
+    plt.rcParams.update({"text.color": INK, "xtick.color": INK2, "ytick.color": INK2, "axes.labelcolor": INK2})
+
 
 def width(nb):
     return LW_0 + LW_K * np.power(np.clip(nb, 0, LW_CAP), LW_P)
@@ -261,6 +277,8 @@ def prepare():
 
 # background: OSM roads by hierarchy (1 motorway, 2 trunk, 3 primary, 4 secondary, 5 tertiary) so viewers can navigate
 ROAD_STYLE = {1: (1.1, "#dcdcd8"), 2: (1.0, "#dcdcd8"), 3: (0.8, "#d8d8d4"), 4: (0.6, "#d5d5d1"), 5: (0.4, "#d1d1cd")}
+if DARK:
+    ROAD_STYLE = {1: (1.1, "#2c2f38"), 2: (1.0, "#2c2f38"), 3: (0.8, "#262830"), 4: (0.6, "#22242b"), 5: (0.4, "#1f2127")}
 
 
 def draw_roads(ax, bounds):
@@ -439,12 +457,12 @@ def main():
     cb.tick_params(length=0, pad=2)
     for sp in cb.spines.values():
         sp.set_visible(False)
-    cb.set_title("prędkość wobec jazdy bez korków (ciemne = stoi)", fontsize=8.6, color=INK2, loc="left", pad=3)
+    cb.set_title(K_CB, fontsize=8.6, color=INK2, loc="left", pad=3)
     fig.text(0.56, 0.835, "autobusów na godzinę", fontsize=8.6, color=INK2, va="center")
     for j, n in enumerate((10, 50, 150)):                                   # width key
         x = 0.56 + j * 0.13
         w = width(n) * lw_scale
-        fig.add_artist(plt.Line2D([x, x + 0.04], [0.818, 0.818], lw=w, color="#6f706c", solid_capstyle="butt",
+        fig.add_artist(plt.Line2D([x, x + 0.04], [0.818, 0.818], lw=w, color=K_WKEY, solid_capstyle="butt",
                                   transform=fig.transFigure))
         fig.text(x + 0.047, 0.818, f"{n}", fontsize=8.3, color=INK2, va="center")
     clock = fig.text(0.94, 0.965, "", fontsize=30, fontweight=800, family=HEAD, ha="right", va="top", color=INK)
@@ -455,6 +473,8 @@ def main():
     draw_roads(ax, bounds)
     segs = [p for p, k in zip(paths, keep) if k]
     idx = np.flatnonzero(keep)
+    lcg = LineCollection([], capstyle="round", zorder=2.9)                # dark theme: glow under the jams
+    ax.add_collection(lcg)
     lc = LineCollection(segs, linewidths=0.5, colors=NODATA, capstyle="butt", zorder=3)
     ax.add_collection(lc)
     lcc = LineCollection([], linewidths=1.6 * lw_scale, colors=CLOSED_COL, capstyle="butt", zorder=4)
@@ -466,8 +486,8 @@ def main():
 
     sx = fig.add_axes([0.08, 0.065, 0.86, 0.075])
     tt = fmins / 60
-    sx.fill_between(tt, stuck_f, color="#b59ac4", lw=0)
-    sx.plot(tt, stuck_f, color="#5b1a8e", lw=1.2)
+    sx.fill_between(tt, stuck_f, color=K_FILL, lw=0)
+    sx.plot(tt, stuck_f, color=K_LINE, lw=1.2)
     cur = sx.axvline(T0 / 60, color=INK, lw=1.2)
     dot, = sx.plot([], [], "o", color=INK, ms=4)
     sx.set_xlim(T0 / 60, T1 / 60); sx.set_ylim(0, stuck_f.max() * 1.15)
@@ -479,7 +499,7 @@ def main():
     sx.set_title("Cała sieć: ile autobusów naraz „stoi” w korkach (strata czasu wobec jazdy bez korków)", fontsize=8.6,
                  color=INK2, loc="left", pad=4)
     fig.text(0.06, 0.012, "Dane: GPS autobusów ZTM, rozkład GTFS (mkuran.pl), OpenStreetMap · wtorek 24.11.2026",
-             fontsize=7.4, color="#5d5e5a", va="bottom")
+             fontsize=7.4, color=K_FOOT, va="bottom")
 
     nodata = np.array(matplotlib.colors.to_rgba(NODATA))
 
@@ -492,10 +512,14 @@ def main():
         # grey first, then thick before thin (busy trunks under the side streets), stuck last on top
         order = np.lexsort((-np.nan_to_num(ratio, nan=2), has))
         lc.set_segments([segs[j] for j in order]); lc.set_color(col[order]); lc.set_linewidth(lw[order])
+        if DARK:
+            hot = np.flatnonzero(has & ~cl & (np.nan_to_num(ratio, nan=1) < GLOW_BELOW))
+            gc_ = col[hot].copy(); gc_[:, 3] = 0.22
+            lcg.set_segments([segs[j] for j in hot]); lcg.set_color(gc_); lcg.set_linewidth(lw[hot] * 2.6 + 1.5)
         t = fmins[i]
         clock.set_text(f"{t // 60}:{t % 60:02d}")
         cur.set_xdata([t / 60, t / 60]); dot.set_data([t / 60], [stuck_f[i]])
-        return lc, lcc, clock, cur, dot
+        return lcg, lc, lcc, clock, cur, dot
 
     outdir = C.OUT / "anim"
     outdir.mkdir(parents=True, exist_ok=True)
@@ -504,13 +528,13 @@ def main():
             h, mm = map(int, s.split(":"))
             i = int(np.flatnonzero(fmins == h * 60 + mm)[0])
             draw(i)
-            f = outdir / f"still_{a.view}_{h:02d}{mm:02d}.png"
+            f = outdir / f"still_{a.view}{SUFFIX}_{h:02d}{mm:02d}.png"
             fig.savefig(f, dpi=135, facecolor=A_BG); print("  ", f.name)
         return
     frames = [int(np.flatnonzero(fmins == t)[0]) for t in range(T0, T1 + 1, STEP_MIN)]
     plt.rcParams["animation.ffmpeg_path"] = FFMPEG
     writer = animation.FFMpegWriter(fps=FPS, codec="libx264", bitrate=6000, extra_args=["-pix_fmt", "yuv420p"])
-    out = outdir / f"autobusy_korki_{a.view}.mp4"
+    out = outdir / f"autobusy_korki_{a.view}{SUFFIX}.mp4"
     anim = animation.FuncAnimation(fig, draw, frames=frames, blit=False)
     anim.save(str(out), writer=writer, dpi=135, savefig_kwargs={"facecolor": A_BG})
     print("wrote", out, f"({len(frames)} frames, {len(frames) / FPS:.0f} s)")
