@@ -268,7 +268,7 @@ Known gaps: one weekday only; northbound Al. Prymasa Tysiąclecia mid-section ru
 
 ## Part 6 — congestion animation (`bus_anim.py`) and how to do the same for trams
 
-**Run (buses):** `TA_MODE=bus py -3.11 bus_anim.py --view centre|city [--stills 8:00,12:30]`
+**Run (buses):** `TA_MODE=bus py -3.11 bus_anim.py --view centre|mid|city [--stills 8:00,12:30]` (mid = centre extended north to Most Grota, 12.9 x 10.1 km)
 (PowerShell: `$env:TA_MODE='bus'`). Needs `match_trips.py` + `network.py` in bus mode. ~1 min prep + ~8–10 min render
 per view → `_output/bus/anim/autobusy_korki_<view>.mp4` (git-ignored) and `still_<view>_HHMM.png`. Optional
 `TA_MEM_SHARE` (default 0.4 of free RAM). Method, parameters and every fix so far: Part 5, "Animation".
