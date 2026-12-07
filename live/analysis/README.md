@@ -217,7 +217,10 @@ Bash: `TA_MODE=bus py -3.11 <script>`; PowerShell: `$env:TA_MODE='bus'; py -3.11
   it covers (its own shape; 34 M pieces) -> per 80 m directional cell and minute: distance, time, bus passages
   (interval midpoints alone left most cells empty). Cells with >= 40 buses/day are pooled with their neighbours along
   the routes (~240 m, sparse adjacency W). Free flow = 2nd-4th fastest hours of the POOLED stretch among hours with
-  >= 600 bus-metres (`REF_MIN_DM`) -> 30k of 36k cells drawn. Frame every 1 min, 5:00-23:00 at 30 fps (1,081 frames,
+  >= 2 buses (pooled average, `REF_MIN_BUSES`) -> all 35.8k cells drawn. (A bus-metres threshold dropped every other
+  cell on 4-buses/h streets - Kinowa, Rydygiera - because metres depend on how a route crosses the 80 m grid.)
+  Cells a route passes twice (loops, 861) are drawn along the longest contiguous run only (was: the whole loop as one
+  cell, e.g. near Zamienie). Background = OSM roads hierarchy 1-5 (motorway ... tertiary), not the bus shapes. Frame every 1 min, 5:00-23:00 at 30 fps (1,081 frames,
   36 s). **Time smoothing (7.12)**: Gaussian weights centred on the clock (sigma 15 min, +-45 min, ~1 h) instead of a
   hard trailing 30-min window — a bus fades in/out of a stretch's average instead of flipping it at a window edge, and
   the 8:00 peak shows at 8:00 (a trailing 1 h window would lag 30 min). A colour is measured with >= 3 smoothed
@@ -225,8 +228,8 @@ Bash: `TA_MODE=bus py -3.11 <script>`; PowerShell: `$env:TA_MODE='bus'; py -3.11
   Flicker per minute, old -> new: mean colour change 0.94 -> 0.29 pp, jumps > 5 pp 5.4 % -> 0.1 % of stretches,
   grey<->colour switches 1.7 % -> 0.1 %; coloured share 71 -> 79 %. Trade-off: 10-15 min incidents get spread over ~1 h. Colour = speed / free-flow speed, continuous ramp 20-100 %, deep violet -> purple ->
   magenta -> red -> orange -> yellow on a grey background (lightness rises monotonically, L* 11 -> 90, also under
-  protan/deutan/tritan simulation - colour-blind safe). Width (pt) = 0.25 + 0.166 * (buses/hour)^0.75 (cap 240):
-  hairline for a few buses, trunks swell. Directions offset 14 m.
+  protan/deutan/tritan simulation - colour-blind safe). Width (pt) = 0.25 + 0.085 * (buses/hour)^0.9 (cap 300;
+  city view x0.7): near-proportional, so trunks visibly swell in the peaks. Directions offset 14 m.
   Bottom strip = city-wide buses "standing in traffic" = SIGNED sum of excess s per minute / 60 (clipping per
   cell-minute summed noise: ~2x too high). 24.11: ~330 at 8:00 and 16:30, ~90 at noon.
   **Gaps fixed 6.12** (Okopowa, Al. Solidarnosci/W-Z bridge were missing): (1) free flow per 80 m cell needed
@@ -234,7 +237,10 @@ Bash: `TA_MODE=bus py -3.11 <script>`; PowerShell: `$env:TA_MODE='bus'; py -3.11
   (2) colour needed >= 4 buses / window -> hid 4-6 buses/h streets; now 2; (3) `dm < 300 m` dropped 11 % of the
   distance driven (normal 30-50 km/h with 20-40 s between fixes) -> replaced by `kmh <= 90`, also in
   bus_corridors.py (charts: candidates 92 -> 96, without lane 277 -> 303 bus-h/day, top 5 unchanged).
-  The Trasa W-Z tunnel has no GPS (stays grey). MP4s are git-ignored (~26 MB each); `FFMPEG` as in live/animate_live.py.
+  The Trasa W-Z tunnel has no GPS (stays grey). **Al. Ujazdowskie 12:00-14:00 on 24.11: no raw GPS at all** while the
+  timetable ran normally and the city-wide feed was fine; lines 116/180/503 drove a few hundred m west -> closure +
+  detour (KPRM). Fixes > 40 m off the scheduled shape are unmatched, so detours show as the street going empty, and
+  their extra time is not counted. Drawing detours would need map-matching to OSM roads instead of GTFS shapes. MP4s are git-ignored (~26 MB each); `FFMPEG` as in live/animate_live.py.
 - `corridors.short()` no longer drops "Prymasa" (was "Al. Tysiąclecia"); tram outputs pick it up on the next tram run.
 
 Findings 24.11.2026: ~560 bus-h/day lost to congestion on cells with ≥ 60 buses; 96 candidate stretches, 81 of them

@@ -43,7 +43,7 @@ STEP_MIN = 1
 T0, T1 = 5 * 60, 23 * 60
 MIN_BUSES_H = 3                # smoothed buses/hour needed to MEASURE a colour (below: hold the last one)
 MIN_TRIPS_DAY = 40
-REF_MIN_DM = 600               # bus-metres an hour needs on the pooled ~240 m stretch to count for free flow (~2.5 buses)
+REF_MIN_BUSES = 2              # buses an hour (pooled average) for that hour to count towards free flow
 MAX_KMH = 90                   # GPS jump filter (was dm < 300 m: dropped 11 % of the distance, mostly normal 30-50 km/h driving)
 OFFSET_M = 14                   # right-hand offset of each direction's line (thick lines: keep directions apart)
 FPS = 30
@@ -55,7 +55,7 @@ RATIO_NORM = Normalize(0.2, 1.0)
 RAMP_STUCK = LinearSegmentedColormap.from_list("stuck", ["#2a0b4f", "#5b1a8e", "#a1258f", "#e0435e", "#f7883a", "#fde36a"])
 # line width (points) = LW_0 + LW_K * buses^LW_P (capped at LW_CAP): exponent > 0.5 -> few buses = hairline,
 # busy trunks swell
-LW_0, LW_K, LW_P, LW_CAP = 0.25, 0.166, 0.75, 240     # buses per HOUR
+LW_0, LW_K, LW_P, LW_CAP = 0.25, 0.085, 0.9, 300      # buses per HOUR; exponent 0.9 = close to proportional
 NODATA = "#b9b9b5"
 # frame colours (grey background)
 A_BG, A_NET, A_WATER, A_RULE = "#c6c6c2", "#d9d9d5", "#a9bac6", "#b4b4b0"
@@ -119,13 +119,17 @@ def prepare():
     W.data[:] = 1.0
     W = W + sparse.identity(nc, format="csr")
 
-    # free flow on the POOLED stretch: 2nd-4th fastest hours among hours with >= REF_MIN_DM bus-metres.
-    # (Was: >= 60 s per 80 m cell alone -> on moderately busy streets half the cells failed, and faster ones failed
-    #  more often because buses spend less time in them - Okopowa, Al. Solidarnosci were missing.)
+    # free flow on the POOLED stretch: 2nd-4th fastest hours among hours with >= REF_MIN_BUSES buses (pooled average).
+    # History: >= 60 s per 80 m cell alone dropped Okopowa / Al. Solidarnosci (faster = fewer seconds); then
+    # >= 600 bus-metres dropped every other cell on 4-buses/h streets (Kinowa, Rydygiera) because the metres depend on
+    # how much of the route happens to fall inside each 80 m grid square. Counting buses is geometry-free.
     hk = S.k.to_numpy() * 24 + S.hour.clip(0, 23).to_numpy()
     H_dm = W @ np.bincount(hk, weights=S.dm.to_numpy(), minlength=nc * 24).reshape(nc, 24)
     H_dt = W @ np.bincount(hk, weights=S.dt.to_numpy(), minlength=nc * 24).reshape(nc, 24)
-    pace = np.where(H_dm >= REF_MIN_DM, H_dt / np.maximum(H_dm, 1e-9), np.inf)
+    fp = S.sort_values("minute").drop_duplicates(["k", "trip"])             # one passage per bus and cell
+    H_n = np.bincount(fp.k.to_numpy() * 24 + fp.hour.clip(0, 23).to_numpy(), minlength=nc * 24).reshape(nc, 24)
+    H_n = (W @ H_n) / np.asarray(W.sum(1))                                  # buses per hour, averaged over the pool
+    pace = np.where((H_n >= REF_MIN_BUSES) & (H_dm > 0), H_dt / np.maximum(H_dm, 1e-9), np.inf)
     ps = np.sort(pace, axis=1)
     ref = np.where(np.isfinite(ps[:, 3]), ps[:, 1:4].mean(axis=1), np.nan)   # needs >= 4 qualifying hours
     cells["ref_pace"] = ref
@@ -152,14 +156,38 @@ def prepare():
     best = sel.sort_values("runs", ascending=False).drop_duplicates("cell").set_index("cell").shape_id
     sel = sel[sel.shape_id.to_numpy() == best.reindex(sel.cell).to_numpy()]
     paths = [None] * nc
+    long_before = 0
     for (cell, sid), g in sel.groupby(["cell", "shape_id"]):
-        lo, hi = g.index.min() - 1, g.index.max() + 1
-        p = ns.loc[max(lo, 0): hi]
+        # a route can pass the same cell twice (suburban loop coming back along the same road): use only the longest
+        # contiguous run of its samples, or everything between the two visits gets drawn as this one cell (Zamienie)
+        ix = g.index.to_numpy()
+        runs = np.split(ix, np.flatnonzero(np.diff(ix) > 1) + 1)
+        long_before += len(runs) > 1
+        r = max(runs, key=len)
+        p = ns.loc[max(r[0] - 1, 0): r[-1] + 1]
         p = p[p.shape_id == sid]
         hh = np.radians(p.heading.to_numpy())
         paths[cells.k[cell]] = np.column_stack([p.x.to_numpy() + np.cos(hh) * OFFSET_M, p.y.to_numpy() - np.sin(hh) * OFFSET_M])
+    print(f"cells visited twice by their route (loop): {long_before:,} -> drawn as the longest run only")
     f32 = lambda a: np.asarray(a, dtype=np.float32)
     return cells, mins, f32(DMs), f32(DTs), f32(NBs), f32(EX), paths, rps
+
+
+# background: OSM roads by hierarchy (1 motorway, 2 trunk, 3 primary, 4 secondary, 5 tertiary) so viewers can navigate
+ROAD_STYLE = {1: (1.1, "#dcdcd8"), 2: (1.0, "#dcdcd8"), 3: (0.8, "#d8d8d4"), 4: (0.6, "#d5d5d1"), 5: (0.4, "#d1d1cd")}
+
+
+def draw_roads(ax, bounds):
+    import geopandas as gpd
+    x0, y0, x1, y1 = bounds
+    bb = gpd.GeoSeries([shapely.box(x0 - 500, y0 - 500, x1 + 500, y1 + 500)], crs=C.CRS).to_crs(4326).total_bounds
+    r = gpd.read_file(C.OSM_ROADS, bbox=tuple(bb), columns=["hierarchy"]).to_crs(C.CRS)
+    r = r[r.hierarchy.astype(float) <= 5]
+    for h in sorted(ROAD_STYLE, reverse=True):                     # minor first, motorways on top
+        lw, col = ROAD_STYLE[h]
+        g = r[r.hierarchy.astype(float) == h].geometry
+        lines = [np.asarray(l.coords) for geom in g for l in getattr(geom, "geoms", [geom])]
+        ax.add_collection(LineCollection(lines, colors=col, linewidths=lw, capstyle="round", zorder=2))
 
 
 def kernel():
@@ -208,7 +236,7 @@ def main():
         x0, x1 = np.percentile(allp[:, 0], [2, 98]); y0, y1 = np.percentile(allp[:, 1], [2, 98])
         w = max(x1 - x0, (y1 - y0) / 0.86)
         bounds = ((x0 + x1) / 2 - w / 2, (y0 + y1) / 2 - w * 0.43, (x0 + x1) / 2 + w / 2, (y0 + y1) / 2 + w * 0.43)
-        lw_scale = 0.55
+        lw_scale = 0.7
     water = P.context_layers(bounds)
 
     fig = plt.figure(figsize=(8, 10), dpi=135, facecolor=A_BG)
@@ -226,7 +254,7 @@ def main():
         sp.set_visible(False)
     cb.set_title("prędkość wobec jazdy bez korków (ciemne = stoi)", fontsize=8.6, color=INK2, loc="left", pad=3)
     fig.text(0.56, 0.797, "autobusów na godzinę", fontsize=8.6, color=INK2, va="center")
-    for j, n in enumerate((10, 40, 120)):                                   # width key
+    for j, n in enumerate((10, 50, 150)):                                   # width key
         x = 0.56 + j * 0.13
         w = width(n) * lw_scale
         fig.add_artist(plt.Line2D([x, x + 0.04], [0.78, 0.78], lw=w, color="#6f706c", solid_capstyle="butt",
@@ -237,7 +265,7 @@ def main():
     ax = fig.add_axes([0.02, 0.175, 0.96, 0.575]); ax.set_aspect("equal"); ax.axis("off"); ax.set_facecolor(A_BG)
     if len(water):
         water.plot(ax=ax, color=A_WATER, linewidth=0, zorder=1)
-    P.draw_net(ax, D, lw=0.45, color=A_NET)
+    draw_roads(ax, bounds)
     segs = [p for p, k in zip(paths, keep) if k]
     idx = np.flatnonzero(keep)
     lc = LineCollection(segs, linewidths=0.5, colors=NODATA, capstyle="butt", zorder=3)
