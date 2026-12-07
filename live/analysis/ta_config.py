@@ -27,7 +27,8 @@ CRS        = 2180                       # PL-1992, metres
 # ---------------------------------------------------------------- matching GPS -> scheduled trip
 OFF_SHAPE_M   = 40      # fix must be this close to the trip's shape
 EARLY_S       = 300     # a trip may be observed up to 5 min before its schedule ...
-LATE_S        = 1500    # ... and up to 25 min after
+LATE_S        = 2700 if MODE == "bus" else 1500   # ... and up to 25 min after (buses 45: peak jams make
+                                                 #     some > 25 min late; dropping them hid the worst delays)
 BACKTRACK_M   = 30      # fixes moving backwards along the trip by more than this are dropped
 
 # ---------------------------------------------------------------- classifying stand-stills

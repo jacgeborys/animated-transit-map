@@ -31,6 +31,7 @@ from matplotlib.patches import Rectangle
 from matplotlib.colors import Normalize, LinearSegmentedColormap
 
 import ta_config as C
+import ta_common as T
 assert C.MODE == "bus", "run with TA_MODE=bus"
 import pngs as P
 from pngs import BG, INK, INK2, MUTED, RULE, NET, WATER, HEAD
@@ -38,6 +39,10 @@ from pngs import BG, INK, INK2, MUTED, RULE, NET, WATER, HEAD
 CELL = 80
 SIGMA_MIN = 15                 # Gaussian time weighting (min); kernel +-KH_MIN -> effectively ~1 h
 KH_MIN = 45
+CLOSE_MIN_SCHED_H = 4          # closure: >= this many buses/hour SCHEDULED ...
+CLOSE_MAX_SHARE = 0.2          # ... but < 20 % of them observed ...
+CLOSE_MIN_MIN = 30             # ... for >= 30 minutes, agreed by >= 60 % of the pooled neighbours
+CLOSED_COL = "#4a4a47"
 HOLD_MIN = 60                   # keep the last measured colour this long when no bus passes
 STEP_MIN = 1
 T0, T1 = 5 * 60, 23 * 60
@@ -74,7 +79,7 @@ def prepare():
                          columns=["trip_id", "t0", "dt", "m", "dm", "kmh", "stand", "zone", "anomaly"])
     iv = iv[~iv.anomaly & (iv.kmh <= MAX_KMH) & (iv.zone != "terminus") & ~(iv.stand & (iv.zone == "platform"))]
     iv = iv.join(obs.set_index("trip_id").shape_id, on="trip_id")
-    ns = pd.read_parquet(C.CACHE / f"net_samples_{C.DATE}.parquet", columns=["shape_id", "m", "x", "y", "heading"])
+    ns = pd.read_parquet(C.CACHE / f"net_samples_{C.DATE}.parquet", columns=["shape_id", "m", "x", "y", "heading", "street"])
     ns = ns[ns.shape_id.isin(set(obs.shape_id))].sort_values(["shape_id", "m"]).reset_index(drop=True)
     hs = (np.floor(((ns.heading.to_numpy() + 22.5) % 360) / 45)).astype(np.int64)
     ckey = (np.floor(ns.x.to_numpy() / CELL).astype(np.int64) * 100000 + np.floor(ns.y.to_numpy() / CELL).astype(np.int64)) * 8 + hs
@@ -170,7 +175,10 @@ def prepare():
         paths[cells.k[cell]] = np.column_stack([p.x.to_numpy() + np.cos(hh) * OFFSET_M, p.y.to_numpy() - np.sin(hh) * OFFSET_M])
     print(f"cells visited twice by their route (loop): {long_before:,} -> drawn as the longest run only")
     f32 = lambda a: np.asarray(a, dtype=np.float32)
-    return cells, mins, f32(DMs), f32(DTs), f32(NBs), f32(EX), paths, rps
+    SCH = sched_passages(ns, ckey, cells, mins)
+    cs = pd.DataFrame({"cell": ckey, "street": ns.street.to_numpy()}).dropna()
+    cells["street"] = cs.groupby(["cell", "street"]).size().reset_index().sort_values(0).drop_duplicates("cell", keep="last")         .set_index("cell").street.reindex(cells.index)
+    return cells, mins, f32(DMs), f32(DTs), f32(NBs), f32(EX), paths, rps, f32(SCH), W
 
 
 # background: OSM roads by hierarchy (1 motorway, 2 trunk, 3 primary, 4 secondary, 5 tertiary) so viewers can navigate
@@ -196,7 +204,46 @@ def kernel():
     return (w / w.sum()).astype(np.float32)
 
 
-def all_frames(DM, DT, NB, RP, mins):
+def sched_passages(ns, ckey, cells, mins):
+    """Scheduled bus passages per (cell, minute): every trip of the day, timetable interpolated along its shape."""
+    from match_trips import sched_curve
+    trips, st, _ = T.load_gtfs()
+    shp_len = ns.groupby("shape_id").m.max() + 10
+    last = st.groupby("trip_id").m.max()
+    scale = (trips.set_index("trip_id").shape_id.map(shp_len) / last).clip(0.97, 1.03)
+    st = st.assign(m=st.m * st.trip_id.map(scale))
+    kk = pd.Series(ckey).map(cells.k).to_numpy()
+    sh = ns.shape_id.to_numpy()
+    chg = np.r_[True, (ckey[1:] != ckey[:-1]) | (sh[1:] != sh[:-1])]          # first sample of each cell run
+    runs = pd.DataFrame({"shape_id": sh[chg], "m": ns.m.to_numpy()[chg], "k": kk[chg]}).dropna()
+    rb = {s: g for s, g in runs.groupby("shape_id")}
+    nm = len(mins)
+    acc = np.zeros(len(cells) * nm)
+    st_by = {t: g for t, g in st.groupby("trip_id")}
+    for tr in trips[trips.shape_id.isin(rb)].itertuples():
+        g = rb[tr.shape_id]
+        xp, fp = sched_curve(st_by[tr.trip_id])
+        t = np.interp(g.m.to_numpy(), xp, fp) // 60 - mins[0]
+        ok = (t >= 0) & (t < nm)
+        np.add.at(acc, g.k.to_numpy()[ok].astype(np.int64) * nm + t[ok].astype(np.int64), 1)
+    return acc.reshape(len(cells), nm)
+
+
+def raw_vehicles(cells, mins):
+    """Distinct buses per minute in each cell's 80 m grid square from ALL raw GPS fixes (matched or not)."""
+    fx = T.load_fixes()
+    g = np.floor(fx.x.to_numpy() / CELL).astype(np.int64) * 100000 + np.floor(fx.y.to_numpy() / CELL).astype(np.int64)
+    d = pd.DataFrame({"g": g, "mi": (fx.t.to_numpy() // 60).astype(np.int64) - mins[0], "veh": fx.veh.to_numpy()})
+    d = d[(d.mi >= 0) & (d.mi < len(mins))].drop_duplicates(["g", "mi", "veh"])
+    cg = cells.index.to_numpy() // 8                                        # cell key -> its grid square
+    gi = pd.Series(np.arange(len(np.unique(cg))), index=np.unique(cg))
+    d = d[d.g.isin(gi.index)]
+    nm = len(mins)
+    M = np.bincount(d.g.map(gi).to_numpy() * nm + d.mi.to_numpy(), minlength=len(gi) * nm).reshape(len(gi), nm)
+    return M[gi.reindex(cg).to_numpy()].astype(np.float32)
+
+
+def all_frames(DM, DT, NB, RP, mins, SCH, W, RAWV):
     """Smoothed ratio (held between buses) and buses/hour for every frame minute T0..T1: arrays (cells, frames)."""
     k = kernel()
     sm = lambda A: convolve1d(A, k, axis=1, mode="constant")
@@ -206,7 +253,45 @@ def all_frames(DM, DT, NB, RP, mins):
     ok = (nbh >= MIN_BUSES_H) & (dt > 0) & (dm > 0) & np.isfinite(RP)[:, None]
     ratio = np.where(ok, dm / np.maximum(dt, 1e-9) * np.nan_to_num(RP)[:, None], np.nan).astype(np.float32)
     ratio = pd.DataFrame(ratio.T).ffill(limit=HOLD_MIN).to_numpy().T       # hold the last measured colour
-    return ratio, nbh, mins[f]
+    # closures: buses scheduled but (almost) none observed, on a stretch of neighbours, for >= CLOSE_MIN_MIN
+    sch = sm(SCH)[:, f] * 60
+    # ... and the RAW GPS must be empty too: in peak jams very late buses (> 25 min) go unmatched although they are
+    # physically there (Krakowska, Wolczynska, Grojecka 24.11) - those are not closures. Real closure = no vehicles.
+    raw = sm(RAWV)[:, f] * 60
+    flag = (sch >= CLOSE_MIN_SCHED_H) & (nbh < CLOSE_MAX_SHARE * sch) & (raw < CLOSE_MAX_SHARE * sch)
+    deg = np.asarray(W.sum(1)).ravel()
+    flag &= (W @ flag.astype(np.float32)) / deg[:, None] >= 0.6
+    gap = flag.mean(0) > 0.05                                               # network-wide -> GPS feed gap, not a closure
+    flag[:, gap] = False
+    closed = np.zeros_like(flag)
+    for r in np.flatnonzero(flag.any(1)):
+        x = flag[r].astype(np.int8)
+        e = np.flatnonzero(np.diff(np.r_[0, x, 0]))
+        for a0, a1 in zip(e[::2], e[1::2]):
+            if a1 - a0 >= CLOSE_MIN_MIN:
+                closed[r, a0:a1] = True
+    ratio[closed] = np.nan
+    return ratio, nbh, mins[f], closed
+
+
+def log_closures(cells, CL, fmins):
+    """Closed stretches merged per street & direction -> _output/bus/closures_<date>.csv."""
+    rows = []
+    for k in np.flatnonzero(CL.any(1)):
+        e = np.flatnonzero(np.diff(np.r_[0, CL[k].astype(np.int8), 0]))
+        for a0, a1 in zip(e[::2], e[1::2]):
+            rows.append((cells.street.iloc[k], ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][cells.index[k] % 8],
+                         int(fmins[a0]), int(fmins[a1 - 1]), k))
+    if not rows:
+        print("no closures detected"); return
+    d = pd.DataFrame(rows, columns=["street", "dir", "t0", "t1", "k"])
+    g = d.groupby(["street", "dir"]).agg(t0=("t0", "min"), t1=("t1", "max"), cells=("k", "nunique")).reset_index()
+    g = g[g.cells >= 3].sort_values("cells", ascending=False)
+    g["from"] = g.t0.map(lambda t: f"{t // 60}:{t % 60:02d}"); g["to"] = g.t1.map(lambda t: f"{t // 60}:{t % 60:02d}")
+    g["km"] = (g.cells * CELL / 1000).round(1)
+    g[["street", "dir", "from", "to", "km", "cells"]].to_csv(C.OUT / f"closures_{C.DATE}.csv", index=False)
+    print(f"closures: {len(g)} street-directions")
+    print(g[["street", "dir", "from", "to", "km"]].head(15).to_string(index=False))
 
 
 def main():
@@ -215,7 +300,7 @@ def main():
     ap.add_argument("--stills", default="")
     a = ap.parse_args()
 
-    cells, mins, DM, DT, NB, EX, paths, RP = prepare()
+    cells, mins, DM, DT, NB, EX, paths, RP, SCH, W = prepare()
     keep = np.array([p is not None and len(p) >= 2 for p in paths])
     print(f"{len(cells):,} cells, {keep.sum():,} with a path; frames every {STEP_MIN} min")
     D = json.loads((C.OUT / f"corridors_{C.DATE}.json").read_text(encoding="utf-8"))
@@ -223,7 +308,8 @@ def main():
     # network-wide: buses 'standing' in traffic = excess s vs free flow per minute / 60
     stuck = EX.sum(0) / 60                       # signed sum: random +- noise cancels, real delay stays
     stuck_s = np.convolve(stuck, kernel(), mode="same")
-    R, NBH, fmins = all_frames(DM, DT, NB, RP, mins)
+    R, NBH, fmins, CL = all_frames(DM, DT, NB, RP, mins, SCH, W, raw_vehicles(cells, mins))
+    log_closures(cells, CL, fmins)
     stuck_f = stuck_s[(mins >= T0) & (mins <= T1)]
     print(f"frames {len(fmins)}, coloured cells at 8:00: {np.isfinite(R[:, 180]).sum():,}")
 
@@ -270,6 +356,11 @@ def main():
     idx = np.flatnonzero(keep)
     lc = LineCollection(segs, linewidths=0.5, colors=NODATA, capstyle="butt", zorder=3)
     ax.add_collection(lc)
+    lcc = LineCollection([], linewidths=1.3 * lw_scale, colors=CLOSED_COL, linestyles=(0, (2, 1.6)), capstyle="butt", zorder=4)
+    ax.add_collection(lcc)
+    fig.add_artist(plt.Line2D([0.56, 0.60], [0.762, 0.762], lw=1.3, color=CLOSED_COL, linestyle=(0, (2, 1.6)),
+                              transform=fig.transFigure))
+    fig.text(0.607, 0.762, "brak autobusów mimo rozkładu (zamknięcie, objazd)", fontsize=8, color=INK2, va="center")
     ax.set_xlim(bounds[0], bounds[2]); ax.set_ylim(bounds[1], bounds[3])
 
     sx = fig.add_axes([0.08, 0.065, 0.86, 0.075])
@@ -292,17 +383,18 @@ def main():
     nodata = np.array(matplotlib.colors.to_rgba(NODATA))
 
     def draw(i):
-        ratio, nb = R[idx, i], NBH[idx, i]
+        ratio, nb, cl = R[idx, i], NBH[idx, i], CL[idx, i]
         has = ~np.isnan(ratio)
         col = np.where(has[:, None], RAMP_STUCK(RATIO_NORM(np.clip(np.nan_to_num(ratio, nan=1), 0.2, 1.0))), nodata)
-        lw = np.where(has, width(nb) * lw_scale, 0.3 * lw_scale)
+        lw = np.where(cl, 0.0, np.where(has, width(nb) * lw_scale, 0.3 * lw_scale))
+        lcc.set_segments([segs[j] for j in np.flatnonzero(cl)])
         # grey first, then thick before thin (busy trunks under the side streets), stuck last on top
         order = np.lexsort((-np.nan_to_num(ratio, nan=2), has))
         lc.set_segments([segs[j] for j in order]); lc.set_color(col[order]); lc.set_linewidth(lw[order])
         t = fmins[i]
         clock.set_text(f"{t // 60}:{t % 60:02d}")
         cur.set_xdata([t / 60, t / 60]); dot.set_data([t / 60], [stuck_f[i]])
-        return lc, clock, cur, dot
+        return lc, lcc, clock, cur, dot
 
     outdir = C.OUT / "anim"
     outdir.mkdir(parents=True, exist_ok=True)

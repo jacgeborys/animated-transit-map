@@ -191,7 +191,7 @@ Bash: `TA_MODE=bus py -3.11 <script>`; PowerShell: `$env:TA_MODE='bus'; py -3.11
 
 | # | Script | Output | Time |
 |---|--------|--------|------|
-| B1 | `match_trips.py` | `_cache/bus/*.parquet` (6.9 M fixes, 1,715 buses) | ~12 min |
+| B1 | `match_trips.py` | `_cache/bus/*.parquet` (6.9 M fixes, 1,715 buses; buses may be up to 45 min late - `LATE_S`, trams 25) | ~12 min |
 | B2 | `network.py` | `_cache/bus/net_samples_<date>.parquet` | ~5 min |
 | B3 | `bus_corridors.py` | `_output/bus/corridors_<date>.json/.csv`, `bus_lane_candidates_<date>.csv` | ~2 min |
 | B4 | `bus_pngs.py` | `_output/png/bus/`: 04, 05, 06 (14 most congested), 12 maps, 13 candidates | ~1 min |
@@ -237,15 +237,25 @@ Bash: `TA_MODE=bus py -3.11 <script>`; PowerShell: `$env:TA_MODE='bus'; py -3.11
   (2) colour needed >= 4 buses / window -> hid 4-6 buses/h streets; now 2; (3) `dm < 300 m` dropped 11 % of the
   distance driven (normal 30-50 km/h with 20-40 s between fixes) -> replaced by `kmh <= 90`, also in
   bus_corridors.py (charts: candidates 92 -> 96, without lane 277 -> 303 bus-h/day, top 5 unchanged).
+  **Closures (7.12)**: scheduled passages per cell & minute from GTFS (every trip, timetable interpolated along its
+  shape); closed = >= 4 buses/h scheduled, < 20 % of them matched AND < 20 % as distinct vehicles in the RAW GPS of
+  the 80 m square, >= 30 min, >= 60 % of pooled neighbours agree, network-wide flags > 5 % = feed gap. Drawn dashed
+  dark ("brak autobusów mimo rozkładu"), logged to `_output/bus/closures_<date>.csv`. Without the raw-GPS test it
+  flagged 44 "closures", mostly peak-hour streets where buses WERE there but unmatched (> 25 min late). 24.11: one
+  event - Al. Ujazdowskie + Belwederska both ways 11:56-14:09 (~3 km); buses queue at its northern end.
   The Trasa W-Z tunnel has no GPS (stays grey). **Al. Ujazdowskie 12:00-14:00 on 24.11: no raw GPS at all** while the
   timetable ran normally and the city-wide feed was fine; lines 116/180/503 drove a few hundred m west -> closure +
   detour (KPRM). Fixes > 40 m off the scheduled shape are unmatched, so detours show as the street going empty, and
   their extra time is not counted. Drawing detours would need map-matching to OSM roads instead of GTFS shapes. MP4s are git-ignored (~26 MB each); `FFMPEG` as in live/animate_live.py.
 - `corridors.short()` no longer drops "Prymasa" (was "Al. Tysiąclecia"); tram outputs pick it up on the next tram run.
 
-Findings 24.11.2026: ~560 bus-h/day lost to congestion on cells with ≥ 60 buses; 96 candidate stretches, 81 of them
-(44.0 km, 303 bus-h/day) without a bus lane. Top: **Al. Prymasa Tysiąclecia southbound Metro Młynów → Armatnia**
-(23 bus-h/day; queue before Wolska / Kasprzaka at 2–6 km/h 7–10 and 15–18, 25–45 km/h off-peak — check a second
+Matching window 7.12: buses up to 45 min late (was 25): matched fixes 89 -> 91 %, trips >= 80 % covered 24,569 -> 24,965;
+only 0.09 % of fixes sit at 40-45 min (no wrong-trip pile-up). The 25 min cap had dropped the worst-delayed buses at
+peak hotspots (Krakowska, Wolczynska, Grojecka) - their delay was missing from the congestion figures.
+
+Findings 24.11.2026: 95 candidate stretches, 80 of them (45.1 km, 315 bus-h/day) without a bus lane. Top:
+**Al. Prymasa Tysiąclecia southbound Metro Młynów → Armatnia** (25 bus-h/day; Modlińska NW Żerań FSO → Ekspresowa
+entered the top 6 at 10.8 bus-h/day once late buses were kept; queue before Wolska / Kasprzaka at 2–6 km/h 7–10 and 15–18, 25–45 km/h off-peak — check a second
 day for roadworks), Al. Armii Ludowej W (has a lane, still 18 → 10 km/h), Al. Jerozolimskie W Muzeum Narodowe →
 Pl. Starynkiewicza (lane on most of it), Żwirki i Wigury S, Bitwy Warszawskiej 1920 r. SE, Targowa NW, Światowida.
 Known gaps: one weekday only; northbound Al. Prymasa Tysiąclecia mid-section runs on a differently named OSM way (no data there).
