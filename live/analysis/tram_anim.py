@@ -30,6 +30,7 @@ import gc
 
 import numpy as np
 import pandas as pd
+from scipy import sparse
 from scipy.ndimage import convolve1d
 import matplotlib
 matplotlib.use("Agg")
@@ -62,10 +63,12 @@ COL_STOP, COL_SLOW = "#e8101a", "#1d5fe0"
 RAMP_STOP = LinearSegmentedColormap.from_list("stop", ["#ff3a2e", "#e8101a", "#a5000c", "#5c0006"])
 RAMP_SLOW = LinearSegmentedColormap.from_list("slow", ["#4f8dff", "#1d5fe0", "#0b2b86"])
 NORM_STOP, NORM_SLOW = Normalize(4, 40), Normalize(2, 12)                 # s per 100 m
-SMOOTH_PASSES = 2              # neighbour averaging (1/4, 1/2, 1/4) of the cell values along the route, per frame
+
 COL_NET = "#3f403d"            # track centrelines, drawn above the bands
-OUTLINE_COL, OUTLINE_PT = (0.96, 0.95, 0.93, 0.9), 0.35
-FILL_ALPHA = 0.88
+TURN_DEG = 40                  # a cell whose track turns more than this = turning curve at a junction: no band
+SMOOTH_SAMPLES = 4             # band width smoothed along the track, Gaussian sigma in 10 m samples (+-3 sigma)
+# trams: centre view reaches ~400 m further south than the bus one (Puławska × Rakowiecka, Grójecka × Banacha area)
+TVIEWS = dict(VIEWS, centre=(637600, 487400, 4460, 1.0))
 # static labels: (text, x or junction name, y or None, label offset in points)
 LABELS = [("Most Gdański\n20 km/h zamiast 50", 637165, 490236, (28, 4)),
           ("wiadukt Al. Jerozolimskich\n(Muzeum Narodowe – Most Poniatowskiego)\n28–30 km/h", 638750, 487290, (6, -46)),
@@ -237,10 +240,61 @@ def prepare():
     Wm = BA.pool_matrix(ckey, sh_codes, cells)
     for n_ in tabs:
         tabs[n_] = (Wm @ tabs[n_]).astype(np.float32)
-    paths, nb = BA.cell_paths(ns, ckey, cells, obs, cells.index, offset=0, ends=True)
-    kk = cells.k
-    nbk = np.array([[kk.get(a, -1), kk.get(b, -1)] for a, b in nb], np.int64)   # prev / next cell row (-1: none)
-    return cells, mins, tabs, strip, paths, nbk, J
+    geo = track_geometry(ns, ckey, sh_codes, cells, obs)
+    return cells, mins, tabs, strip, geo, J
+
+
+def track_geometry(ns, ckey, sh_codes, cells, obs):
+    """Drawing geometry along the tracks (built once):
+      * each cell = its samples on its busiest shape + the shape's next sample -> pieces join exactly, no overlap
+        (the old +-1 sample paths overlapped 10 m at every border: darker seams, steps)
+      * normals from the shape heading smoothed over +-30 m along the shape (no kinks at cell borders)
+      * point widths = Gaussian average (sigma 40 m, +-100 m) of the cell values ALONG THE SAME SHAPE -> continuous
+        edges; sparse (points x cells) matrix M, so a frame is one matrix product
+      * turning curves (heading change > TURN_DEG within the cell) get no band: their loss shows on the straight
+        approaches, and the curves of every turning movement piled up into notched 'rosettes' at junctions."""
+    N = len(ns)
+    kk = pd.Series(ckey).map(cells.k).fillna(-1).astype(np.int64).to_numpy()
+    runs = ns.shape_id.map(obs.groupby("shape_id").size()).fillna(0).to_numpy()
+    d = pd.DataFrame({"k": kk, "runs": runs, "row": np.arange(N)})
+    d = d[d.k >= 0]
+    best = d.sort_values("runs", ascending=False).drop_duplicates("k").set_index("k").row
+    best_sh = pd.Series(sh_codes[best.to_numpy()], index=best.index)
+    sel = d[sh_codes[d.row.to_numpy()] == best_sh.reindex(d.k).to_numpy()]
+    # smoothed travel direction per sample (within its shape)
+    h = np.radians(ns.heading.to_numpy())
+    sm = lambda v: pd.Series(v).groupby(sh_codes).transform(lambda s: s.rolling(7, center=True, min_periods=1).mean()).to_numpy()
+    dx, dy = sm(np.sin(h)), sm(np.cos(h))
+    ln = np.maximum(np.hypot(dx, dy), 1e-9)
+    dx, dy = dx / ln, dy / ln
+    rows, ks = [], []
+    for k, g in sel.groupby("k"):
+        ix = g.row.to_numpy()
+        r = max(np.split(ix, np.flatnonzero(np.diff(ix) > 1) + 1), key=len)
+        if r[-1] + 1 < N and sh_codes[r[-1] + 1] == sh_codes[r[-1]]:
+            r = np.r_[r, r[-1] + 1]
+        if len(r) >= 2:
+            rows.append(r); ks.append(k)
+    ks = np.array(ks)
+    turning = np.zeros(len(cells), bool)
+    for k, r in zip(ks, rows):
+        turning[k] = np.degrees(np.arccos(np.clip(dx[r[0]] * dx[r[-1]] + dy[r[0]] * dy[r[-1]], -1, 1))) > TURN_DEG
+    R = np.concatenate(rows)
+    npt = np.array([len(r) for r in rows])
+    pc = np.repeat(np.arange(len(rows)), npt)                               # piece index of every point
+    ii, jj, ww = [], [], []
+    for off in range(-3 * SMOOTH_SAMPLES, 3 * SMOOTH_SAMPLES + 1):
+        nb = R + off
+        ok = (nb >= 0) & (nb < N)
+        nb = np.where(ok, nb, 0)
+        ok &= (sh_codes[nb] == sh_codes[R]) & (kk[nb] >= 0) & ~turning[np.maximum(kk[nb], 0)] & ~turning[ks[pc]]
+        ii.append(np.flatnonzero(ok)); jj.append(kk[nb][ok]); ww.append(np.full(ok.sum(), np.exp(-0.5 * (off / SMOOTH_SAMPLES) ** 2)))
+    M = sparse.coo_matrix((np.concatenate(ww), (np.concatenate(ii), np.concatenate(jj))), shape=(len(R), len(cells))).tocsr()
+    M = sparse.diags(1 / np.maximum(np.asarray(M.sum(1)).ravel(), 1e-9)) @ M
+    print(f"geometry: {len(rows):,} pieces, {len(R):,} points, {turning[ks].sum():,} turning curves without a band")
+    return {"P": np.column_stack([ns.x.to_numpy()[R], ns.y.to_numpy()[R]]),
+            "N": np.column_stack([dy[R], -dx[R]]),                          # right-hand normal of the travel direction
+            "npt": npt, "pc": pc, "M": M.astype(np.float32)}
 
 
 def frames(tabs, mins):
@@ -258,29 +312,28 @@ def frames(tabs, mins):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--view", default="centre", choices=VIEWS)
+    ap.add_argument("--view", default="centre", choices=TVIEWS)
     ap.add_argument("--stills", default="")
     a = ap.parse_args()
     assert C.MODE == "tram", "tram mode only (unset TA_MODE)"
 
-    cells, mins, tabs, (sl_tot, sw_tot), paths, nbk, J = prepare()
+    cells, mins, tabs, (sl_tot, sw_tot), geo, J = prepare()
     S_STOP, S_SLOW, fmins = frames(tabs, mins)
     del tabs; gc.collect()
     f = (mins >= T0) & (mins <= T1)
     k15 = kernel(SIGMA_MIN)
     st_stop = np.convolve(sl_tot / 60, k15, mode="same")[f]
     st_slow = np.convolve(sw_tot / 60, k15, mode="same")[f].clip(0)
-    keep = np.array([p is not None and len(p) >= 2 for p in paths])
     i8 = int(np.flatnonzero(fmins == 8 * 60)[0])
-    q = lambda A: np.percentile(A[keep, i8].astype(float), [50, 90, 99, 100]).round(1)
-    print(f"cells drawn {keep.sum():,}; s/100 m at 8:00 p50/p90/p99/max  stops {q(S_STOP)}  slow {q(S_SLOW)}; "
+    q = lambda A: np.percentile(A[:, i8].astype(float), [50, 90, 99, 100]).round(1)
+    print(f"s/100 m at 8:00 p50/p90/p99/max  stops {q(S_STOP)}  slow {q(S_SLOW)}; "
           f"city-wide at 8:00: stops {st_stop[i8]:.0f}, slow {st_slow[i8]:.0f} trams")
 
-    if VIEWS[a.view]:
-        cx, cy, half, sc = VIEWS[a.view]
+    if TVIEWS[a.view]:
+        cx, cy, half, sc = TVIEWS[a.view]
         bounds = (cx - half, cy - half * AX_RATIO, cx + half, cy + half * AX_RATIO)
     else:
-        allp = np.concatenate([p for p, k in zip(paths, keep) if k])
+        allp = geo["P"]
         x0, x1 = np.percentile(allp[:, 0], [1, 99]); y0, y1 = np.percentile(allp[:, 1], [1, 99])
         wd = max(x1 - x0, (y1 - y0) / AX_RATIO) * 1.04
         bounds = ((x0 + x1) / 2 - wd / 2, (y0 + y1) / 2 - wd * AX_RATIO / 2, (x0 + x1) / 2 + wd / 2, (y0 + y1) / 2 + wd * AX_RATIO / 2)
@@ -316,29 +369,15 @@ def main():
     if len(water):
         water.plot(ax=ax, color=A_WATER, linewidth=0, zorder=1)
     BA.draw_roads(ax, bounds)
-    idx = np.flatnonzero(keep)
-    base = [paths[j] for j in idx]
-    # tracks ON TOP of the bands: each direction's band visibly grows out of its own track, also inside a bulge
-    ax.add_collection(LineCollection(base, linewidths=0.5 * max(sc, 0.8), colors=COL_NET, capstyle="butt", zorder=6))
-    # right-hand normals per path point (direction of travel = order of the samples)
-    nrm = []
-    for p in base:
-        g = np.gradient(p, axis=0)
-        g /= np.maximum(np.hypot(g[:, 0], g[:, 1]), 1e-9)[:, None]
-        nrm.append(np.column_stack([g[:, 1], -g[:, 0]]))
-    PP, NN = np.concatenate(base), np.concatenate(nrm)
-    npt = np.array([len(p) for p in base])
+    PP, NN, npt, pc_id, M = geo["P"], geo["N"], geo["npt"], geo["pc"], geo["M"]
     cut = np.cumsum(npt)[:-1]
-    pc_id = np.repeat(np.arange(len(base)), npt)                            # drawn-cell index of every point
-    s_pt = np.concatenate([np.linspace(0, 1, n) for n in npt])              # position along the cell path 0..1
-    pos = np.full(len(paths), -1); pos[idx] = np.arange(len(idx))
-    prv, nxt = nbk[idx, 0], nbk[idx, 1]
-    prv = np.where(prv >= 0, pos[np.maximum(prv, 0)], -1); nxt = np.where(nxt >= 0, pos[np.maximum(nxt, 0)], -1)
-    # thin edge in the face colour closes the hairline seams between neighbouring cell polygons
+    npc = len(npt)
+    # tracks ON TOP of the bands: each direction's band visibly grows out of its own track, also inside a bulge
+    ax.add_collection(LineCollection(np.split(PP, cut), linewidths=0.5 * max(sc, 0.8), colors=COL_NET,
+                                     capstyle="butt", zorder=6))
+    # thin edge in the face colour closes the hairline seams between neighbouring pieces (opaque: no darker seams)
     pc_band = PolyCollection([], linewidths=0.3, zorder=4)
-    # thin light outline along each band's outer edge: overlapping bulges stay readable as separate shapes
-    lc_outline = LineCollection([], linewidths=OUTLINE_PT * max(sc, 0.8), colors=OUTLINE_COL, capstyle="butt", zorder=5)
-    ax.add_collection(pc_band); ax.add_collection(lc_outline)
+    ax.add_collection(pc_band)
     halo = [matplotlib.patheffects.withStroke(linewidth=2.6, foreground=A_BG)]
     for txt, x, y, (ox, oy) in LABELS:
         if y is None:
@@ -366,49 +405,33 @@ def main():
     fig.text(0.06, 0.012, "Dane: GPS tramwajów ZTM, rozkład GTFS (mkuran.pl), OpenStreetMap · wtorek 24.11.2026 · "
              "bez awarii > 8 min", fontsize=7.4, color="#5d5e5a", va="bottom")
 
-    def taper(wc):
-        """Per-point width: cell value in the middle of its path, mean with the neighbour cell at each end."""
-        w0 = (wc + np.where(prv >= 0, wc[np.maximum(prv, 0)], wc)) / 2
-        w1 = (wc + np.where(nxt >= 0, wc[np.maximum(nxt, 0)], wc)) / 2
-        a, c, b = w0[pc_id], wc[pc_id], w1[pc_id]
-        ease = lambda t: t * t * (3 - 2 * t)                                # smoothstep: no kinks at cell borders
-        return np.where(s_pt < 0.5, a + (c - a) * ease(s_pt * 2), c + (b - c) * ease((s_pt - 0.5) * 2))
-
-    def nsmooth(v):
-        for _ in range(SMOOTH_PASSES):
-            v = 0.25 * np.where(prv >= 0, v[np.maximum(prv, 0)], v) + 0.5 * v + \
-                0.25 * np.where(nxt >= 0, v[np.maximum(nxt, 0)], v)
-        return v
-
     edge = lambda off_pt: np.split(PP + NN * (off_pt * mpp)[:, None], cut)
 
     def draw(i):
-        vs = nsmooth(S_SLOW[idx, i].astype(np.float32))
-        vr = nsmooth(S_STOP[idx, i].astype(np.float32))
-        ws = taper(np.minimum(vs * W_PT, W_CAP) * sc)
-        wr = taper(np.minimum(vr * W_PT, W_CAP) * sc)
-        cs = np.bincount(pc_id, ws, len(base)); cr = np.bincount(pc_id, wr, len(base))
+        vs = M @ S_SLOW[:, i].astype(np.float32)                            # s/100 m per point, smoothed along track
+        vr = M @ S_STOP[:, i].astype(np.float32)
+        ws = np.minimum(vs * W_PT, W_CAP) * sc
+        wr = np.minimum(vr * W_PT, W_CAP) * sc
+        cs = np.bincount(pc_id, ws, npc) / npt; cr = np.bincount(pc_id, wr, npc) / npt
         e0, e1, e2 = edge(GAP_PT + 0 * ws), edge(GAP_PT + ws), edge(GAP_PT + ws + wr)
-        col_s, col_r = RAMP_SLOW(NORM_SLOW(vs)), RAMP_STOP(NORM_STOP(vr))
+        col_s = RAMP_SLOW(NORM_SLOW(np.bincount(pc_id, vs, npc) / npt))
+        col_r = RAMP_STOP(NORM_STOP(np.bincount(pc_id, vr, npc) / npt))
         # biggest bands first (underneath): a thin crossing band stays visible on top of a junction bulge;
-        # each cell = its blue band then its red band, one collection so the order holds across both colours
-        verts, cols, outl = [], [], []
+        # each piece = its blue band then its red band, one collection so the order holds across both colours
+        verts, cols = [], []
         for j in np.argsort(-(cs + cr)):
-            if cs[j] + cr[j] <= 0.05:
+            if cs[j] + cr[j] <= 0.02:
                 break
-            if cs[j] > 0.05:
+            if cs[j] > 0.02:
                 verts.append(np.concatenate([e0[j], e1[j][::-1]])); cols.append(col_s[j])
-            if cr[j] > 0.05:
+            if cr[j] > 0.02:
                 verts.append(np.concatenate([e1[j], e2[j][::-1]])); cols.append(col_r[j])
-            outl.append(e2[j])
         cols = np.array(cols).reshape(-1, 4)
-        cols[:, 3] = FILL_ALPHA
         pc_band.set_verts(verts); pc_band.set_facecolor(cols); pc_band.set_edgecolor(cols)
-        lc_outline.set_segments(outl)
         t = fmins[i]
         clock.set_text(f"{t // 60}:{t % 60:02d}")
         cur.set_xdata([t / 60, t / 60])
-        return pc_band, lc_outline, clock, cur
+        return pc_band, clock, cur
 
     outdir = C.OUT / "anim"
     outdir.mkdir(parents=True, exist_ok=True)

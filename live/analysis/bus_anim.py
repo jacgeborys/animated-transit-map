@@ -146,16 +146,14 @@ def pool_matrix(ckey, sh_codes, cells):
     return (W + sparse.identity(nc, format="csr")).astype(np.float32)
 
 
-def cell_paths(ns, ckey, cells, obs, good_drawn, offset=OFFSET_M, ends=False):
-    """Geometry: each cell along its busiest shape's samples (+-1 sample so neighbouring cells join), offset right.
-    ends=True also returns (previous cell key, next cell key) along that shape per cell (-1 if none)."""
+def cell_paths(ns, ckey, cells, obs, good_drawn, offset=OFFSET_M):
+    """Geometry: each cell along its busiest shape's samples (+-1 sample so neighbouring cells join), offset right."""
     runs = obs.groupby("shape_id").size()
     ns["cell"], ns["runs"] = ckey, ns.shape_id.map(runs).to_numpy()
     sel = ns[ns.cell.isin(good_drawn)]
     best = sel.sort_values("runs", ascending=False).drop_duplicates("cell").set_index("cell").shape_id
     sel = sel[sel.shape_id.to_numpy() == best.reindex(sel.cell).to_numpy()]
     paths = [None] * len(cells)
-    nb = [(-1, -1)] * len(cells)
     long_before = 0
     for (cell, sid), g in sel.groupby(["cell", "shape_id"]):
         # a route can pass the same cell twice (suburban loop coming back along the same road): use only the longest
@@ -168,11 +166,8 @@ def cell_paths(ns, ckey, cells, obs, good_drawn, offset=OFFSET_M, ends=False):
         p = p[p.shape_id == sid]
         hh = np.radians(p.heading.to_numpy())
         paths[cells.k[cell]] = np.column_stack([p.x.to_numpy() + np.cos(hh) * offset, p.y.to_numpy() - np.sin(hh) * offset])
-        if ends:
-            cc = p.cell.to_numpy()
-            nb[cells.k[cell]] = (cc[0] if cc[0] != cell else -1, cc[-1] if cc[-1] != cell else -1)
     print(f"cells visited twice by their route (loop): {long_before:,} -> drawn as the longest run only")
-    return (paths, nb) if ends else paths
+    return paths
 
 
 def prepare():

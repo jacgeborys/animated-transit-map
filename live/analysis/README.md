@@ -294,7 +294,7 @@ hours" would normalise Most Gdański away. Reference = perfect LOCAL conditions:
 
 **Current version (8.12.2026): "violin" along every street.** Each direction gets a band on its own right-hand side
 of the track (thin grey line = network); width = **seconds lost per tram per 100 m** (0.3 pt per s/100 m, cap 12 pt,
-city view ×0.6), polygons tapered to the neighbouring cells (`cell_paths(..., ends=True)` gives prev/next cell), so
+city view ×0.6), widths smoothed along the track (see Geometry below), so
 junctions swell and slow stretches run as long bands. Two causes stacked outward, strong colours:
 - **blue, inner = slow rolling**: moving time − the **run-specific ideal** (static ideal that ALSO brakes to 0 and pulls
   away, √(2·a·d), at every halt THAT run made outside a platform). Normalised by the distance that has a measure.
@@ -309,13 +309,29 @@ junctions swell and slow stretches run as long bands. Two causes stacked outward
   distance measured (`MIN_VALID_SHARE`). Only the 71 shapes with ≥ 15 runs have an ideal run.
 - Stand-still episodes > 8 min = incidents, left out (0 h on 24.11 - match_trips already drops them).
 - 80 m cells pooled with route neighbours, σ 15 min, value held ≤ 60 min without trams (< 3/h).
+- Geometry (8.12, `track_geometry()`): each 80 m cell is drawn along its busiest shape's samples + that shape's
+  next sample (pieces join exactly; the old +-1 sample paths overlapped 10 m -> darker seams and steps). Band width
+  per POINT = Gaussian average (sigma 40 m, `SMOOTH_SAMPLES`) of the cell values along the same shape (sparse matrix,
+  one product per frame), normals from the shape heading smoothed +-30 m -> continuous, smooth edges. Turning curves
+  (heading change > `TURN_DEG` 40 deg inside the cell; 37 cells) get no band - their loss shows on the straight
+  approaches, and the curves of every turning movement had piled up into notched "rosettes" at junctions.
+- Look: opaque fills (alpha caused darker seams), drawn biggest first (a thin crossing band stays on top of a
+  junction bulge; each piece blue then red), dark track centrelines (`COL_NET`) ABOVE the bands so every band grows
+  out of its own track. Directions are NEVER merged. Short intensity ramps, not a full scale: red #ff3a2e -> #5c0006
+  over 4-40 s/100 m, blue #4f8dff -> #0b2b86 over 2-12 s/100 m. Tried and dropped: light outlines on the outer edge
+  (white arcs inside junction blobs).
+- Centre view for trams (`TVIEWS`) reaches ~400 m further south than the bus one (637600, 487400, half 4460).
+- Halt = interval < 5 km/h OR < `HALT_KMH` 12 km/h — with ~10 s GPS a red + a few metres of rolling averages > 5 km/h
+  (Marszałkowska Centrum – Pl. Konstytucji: 35 % of "moving" time in intervals < 15 km/h). Real restrictions stay
+  above (Most Gdański 20, switch zones ~18).
+- Platform smear zone −50…+100 m has no slow-rolling measure (measured 24.11: 25–125 m after a stop reads ~60 % of
+  ideal on every line — 10 s GPS spreads the dwell into the departure; before it 85–90 %); a cell needs ≥ 25 % of its
+  distance measured (`MIN_VALID_SHARE`). Only the 71 shapes with ≥ 15 runs have an ideal run.
+- Stand-still episodes > 8 min = incidents, left out (0 h on 24.11 - match_trips already drops them).
+- 80 m cells pooled with route neighbours, σ 15 min, value held ≤ 60 min without trams (< 3/h).
 - Look (8.12): cell values averaged with route neighbours twice per frame (1/4, 1/2, 1/4; `SMOOTH_PASSES`), smoothstep
   taper between cells, thin same-colour polygon edges (no hairline seams). Short intensity ramps, not a full scale:
   red #ff3a2e → #5c0006 over 4–40 s/100 m, blue #4f8dff → #0b2b86 over 2–12 s/100 m (junctions read deep dark red).
-- Junctions (8.12, directions are NEVER merged): one band collection drawn biggest first (a thin crossing band stays
-  on top of a junction bulge; each cell blue then red), fill alpha 0.88 (overlaps read darker), thin light outline
-  on each band's outer edge, dark track centrelines (`COL_NET`) drawn ABOVE the bands so every band grows out of
-  its own track.
 - 24.11 totals: standing outside platforms 467 tram-h, near-side red 322, braking / crawl at halts 184, slow rolling
   159. At 8:00 per cell (s/100 m) stops p50 0.8 / p90 13 / p99 40, slow p50 0.9 / p90 3 / p99 7 - lights dominate.
 - Bottom strip stacked: trams losing time to stops (~73 at 8:00) and slow rolling (~13).
