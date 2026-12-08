@@ -283,10 +283,12 @@ mud and free flow ends DARKER than 85 % (greyscale check) -> "dirty". `ember` = 
 orange -> pale sand, lightness monotonic (safe under deutan/protan/tritan simulation and in greyscale), stops placed so
 80-100 % stays calm and red starts ~60 %; `hot2` = same but ending in light neutral -> pale blue (blue specks look
 noisy). Bright palettes use a mid-grey closure colour (`closed`), the pale #ecece8 vanished on the bright background.
-Front-runner: `ember`. Its palest (free-flow) end blends into the bright background -> variants with a dark CASING
-under all lines (`casing`, `casing_w` pt per side, LineCollection `lco` at zorder 2.95): `ember_dark` (bg #cfcec9,
-duller overall), `ember_case` (bright bg, #5e5e5a 0.35 pt: crisp but heavy "tubes"), `ember_dark_case` (bg #d6d5d0,
-#77776f 0.25 pt: pale lines crisp, still light) = current pick.
+Its palest (free-flow) end blended into the bright background -> chosen: `ember_dark` (bg #cfcec9, no casing). A dark
+casing (#5e5e5a 0.35 pt / #77776f 0.25 pt) made every line a heavy "tube" - removed, as were `bright`, `hot`,
+`hotgreen`, `hot2`. Unserved OSM roads are graded (#e4e2dc motorway ... #d6d5d0 tertiary), all a hair darker than the
+palest bus colour #f4e3c8 (near-white roads outshone free-flowing bus streets). Being tried: a tiny WHITE edge under
+the bus lines, `ember_dark_w1` / `_w2` (0.15 / 0.3 pt per side; `casing`, `casing_w`, LineCollection `lco`, zorder 2.95).
+Kept for reference: `now` (old grey look).
 (PowerShell: `$env:TA_MODE='bus'`). Needs `match_trips.py` + `network.py` in bus mode. ~1 min prep + ~8–10 min render
 per view → `_output/bus/anim/autobusy_korki_<view>.mp4` (git-ignored) and `still_<view>_HHMM.png`. Optional
 `TA_MEM_SHARE` (default 0.4 of free RAM). Method, parameters and every fix so far: Part 5, "Animation".

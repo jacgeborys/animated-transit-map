@@ -313,26 +313,18 @@ _EMBER = LinearSegmentedColormap.from_list("ember", [
 PALETTES = {"now": dict(bg=A_BG, water=A_WATER, rule=A_RULE, green=GREEN_COL, bld=BLD_COL, nodata=NODATA,
                         roads={h: c for h, (_, c) in ROAD_STYLE.items()}, ramp=RAMP_STUCK, fill=K_FILL, line=K_LINE)}
 if not DARK:
+    # ember: one warm family, lightness rising monotonically stuck -> free (reads in greyscale / any colour vision);
+    # stops placed so 80-100 % stays calm and red starts ~60 % (ramp position = (ratio - 0.2) / 0.8).
+    # Background a shade darker than _BRIGHT so the palest free-flow lines don't dissolve; unserved roads GRADED
+    # (motorway -> tertiary) and all a hair DARKER than the palest bus colour #f4e3c8, so no plain road outshines a bus line
+    _EMBER_DARK = dict(_BRIGHT, bg="#cfcec9", rule="#c0c0bb", green="#bfcab5", bld="#c6c5c0", nodata="#b4b4af",
+                       water="#a9bdcb", roads={1: "#e4e2dc", 2: "#e4e2dc", 3: "#dfded8", 4: "#dbdad5", 5: "#d6d5d0"},
+                       ramp=_EMBER, fill="#f2b8ad", line="#b0122c", closed="#8e8e89")
     PALETTES.update(
-        bright=dict(_BRIGHT, ramp=RAMP_STUCK, fill=K_FILL, line=K_LINE),
-        # jams hot and dark, free flow cool and calm: the eye goes to the problem, not to the empty streets
-        hot=dict(_BRIGHT, ramp=LinearSegmentedColormap.from_list(
-            "hot", ["#3a0014", "#8c0d2c", "#d7263d", "#f46d43", "#fdbf6f", "#8fb3c4"]), fill="#f2b8ad", line="#b0122c"),
-        hotgreen=dict(_BRIGHT, ramp=LinearSegmentedColormap.from_list(
-            "hotgreen", ["#3a0014", "#8c0d2c", "#d7263d", "#f46d43", "#fdbf6f", "#7fb89a"]), fill="#f2b8ad", line="#b0122c"),
-        # one warm family, lightness rising monotonically stuck -> free (reads in greyscale / any colour vision);
-        # stops placed so 80-100 % stays calm and red starts ~60 % (ramp position = (ratio - 0.2) / 0.8)
-        ember=dict(_BRIGHT, ramp=_EMBER, fill="#f2b8ad", line="#b0122c", closed="#8e8e89"),
-        **{k: dict(v, ramp=_EMBER, fill="#f2b8ad", line="#b0122c", closed="#8e8e89") for k, v in {
-            "ember_dark": dict(_BRIGHT, bg="#cfcec9", rule="#c0c0bb", green="#bfcab5", bld="#c6c5c0", nodata="#b4b4af",
-                               water="#a9bdcb"),
-            "ember_case": dict(_BRIGHT, casing="#5e5e5a", casing_w=0.35),
-            "ember_dark_case": dict(_BRIGHT, bg="#d6d5d0", rule="#c6c6c1", green="#c5d0bb", bld="#cccbc6",
-                                    nodata="#babab5", water="#aec1cf", casing="#77776f", casing_w=0.25)}.items()},
-        # blue kept, but reached through a light neutral (no amber-slate mud in between)
-        hot2=dict(_BRIGHT, ramp=LinearSegmentedColormap.from_list("hot2", [
-            (0.0, "#2d0010"), (0.2, "#7a0b26"), (0.4, "#c81d32"), (0.58, "#ee6a3c"), (0.76, "#f6c79a"),
-            (0.88, "#e6e4e6"), (1.0, "#9dbbd6")]), fill="#f2b8ad", line="#b0122c", closed="#8e8e89"))
+        ember_dark=_EMBER_DARK,
+        # tiny WHITE edge under the bus lines: lifts them off the background without the weight of a dark casing
+        ember_dark_w1=dict(_EMBER_DARK, casing="#ffffff", casing_w=0.15),
+        ember_dark_w2=dict(_EMBER_DARK, casing="#ffffff", casing_w=0.3))
 PAL = os.environ.get("TA_PAL", "now")
 
 
