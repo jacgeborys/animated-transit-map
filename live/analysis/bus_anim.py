@@ -288,11 +288,13 @@ def draw_roads(ax, bounds):
     bb = gpd.GeoSeries([shapely.box(x0 - 500, y0 - 500, x1 + 500, y1 + 500)], crs=C.CRS).to_crs(4326).total_bounds
     r = gpd.read_file(C.OSM_ROADS, bbox=tuple(bb), columns=["hierarchy"]).to_crs(C.CRS)
     r = r[r.hierarchy.astype(float) <= 5]
+    out = {}
     for h in sorted(ROAD_STYLE, reverse=True):                     # minor first, motorways on top
         lw, col = ROAD_STYLE[h]
         g = r[r.hierarchy.astype(float) == h].geometry
         lines = [np.asarray(l.coords) for geom in g for l in getattr(geom, "geoms", [geom])]
-        ax.add_collection(LineCollection(lines, colors=col, linewidths=lw, capstyle="round", zorder=2))
+        out[h] = ax.add_collection(LineCollection(lines, colors=col, linewidths=lw, capstyle="round", zorder=2))
+    return out
 
 
 # delicate landscape under everything: greens (+ optionally buildings) from the OSM basemap, a hair off the background
@@ -302,6 +304,21 @@ BG_MODE = os.environ.get("TA_BG", "parks")          # none | parks | parks+bld
 GREEN_COL, BLD_COL = "#bac3b2", "#bebebb"
 if DARK:
     GREEN_COL, BLD_COL = "#111a15", "#16171d"
+
+# palette variants (grey theme) to compare with --pals; "now" = the constants above
+_BRIGHT = dict(bg="#dfded9", water="#b4c7d4", rule="#cfcfca", green="#cdd8c3", bld="#d5d4cf", nodata="#c3c3be",
+               roads={1: "#fbfbf9", 2: "#fbfbf9", 3: "#f6f6f3", 4: "#f1f1ee", 5: "#ebebe7"})
+PALETTES = {"now": dict(bg=A_BG, water=A_WATER, rule=A_RULE, green=GREEN_COL, bld=BLD_COL, nodata=NODATA,
+                        roads={h: c for h, (_, c) in ROAD_STYLE.items()}, ramp=RAMP_STUCK, fill=K_FILL, line=K_LINE)}
+if not DARK:
+    PALETTES.update(
+        bright=dict(_BRIGHT, ramp=RAMP_STUCK, fill=K_FILL, line=K_LINE),
+        # jams hot and dark, free flow cool and calm: the eye goes to the problem, not to the empty streets
+        hot=dict(_BRIGHT, ramp=LinearSegmentedColormap.from_list(
+            "hot", ["#3a0014", "#8c0d2c", "#d7263d", "#f46d43", "#fdbf6f", "#8fb3c4"]), fill="#f2b8ad", line="#b0122c"),
+        hotgreen=dict(_BRIGHT, ramp=LinearSegmentedColormap.from_list(
+            "hotgreen", ["#3a0014", "#8c0d2c", "#d7263d", "#f46d43", "#fdbf6f", "#7fb89a"]), fill="#f2b8ad", line="#b0122c"))
+PAL = os.environ.get("TA_PAL", "now")
 
 
 def basemap_layers(fig, ax, bounds, want=("parks", "bld")):
@@ -484,8 +501,10 @@ def main():
     ap.add_argument("--view", default="centre", choices=VIEWS)
     ap.add_argument("--stills", default="")
     ap.add_argument("--bgs", default="", help="stills only: background variants to compare, e.g. none,parks,parks+bld")
+    ap.add_argument("--pals", default="", help="stills only: palettes to compare, e.g. now,bright,hot (PALETTES)")
     a = ap.parse_args()
     bgs = a.bgs.split(",") if a.bgs else [BG_MODE]
+    pals = a.pals.split(",") if a.pals else [PAL]
     assert C.MODE == "bus", "run with TA_MODE=bus (trams: tram_anim.py)"
 
     cells, mins, DM, DT, NB, EX, paths, RP, SCH, W = prepare()
@@ -519,7 +538,7 @@ def main():
     fig.text(0.06, 0.884, "Wtorek 24.11.2026, cała doba w 36 sekund.",
              fontsize=10.5, color=INK2, va="top")
     cb = fig.add_axes([0.06, 0.814, 0.40, 0.009])
-    cb.imshow(np.linspace(0, 1, 256)[None, :], aspect="auto", cmap=RAMP_STUCK, extent=[0.2, 1.0, 0, 1])
+    cbim = cb.imshow(np.linspace(0, 1, 256)[None, :], aspect="auto", cmap=RAMP_STUCK, extent=[0.2, 1.0, 0, 1])
     cb.set_yticks([]); cb.set_xticks([0.2, 0.4, 0.6, 0.8, 1.0])
     cb.set_xticklabels(["20%", "40%", "60%", "80%", "100%"], fontsize=8, color=INK2)
     cb.tick_params(length=0, pad=2)
@@ -536,9 +555,11 @@ def main():
     clock = fig.text(0.94, 0.965, "", fontsize=30, fontweight=800, family=HEAD, ha="right", va="top", color=INK)
 
     ax = fig.add_axes([0.02, 0.175, 0.96, 0.612]); ax.set_aspect("equal"); ax.axis("off"); ax.set_facecolor(A_BG)
+    n0 = len(ax.collections)
     if len(water):
         water.plot(ax=ax, color=A_WATER, linewidth=0, zorder=1)
-    draw_roads(ax, bounds)
+    wcolls = ax.collections[n0:]
+    roads = draw_roads(ax, bounds)
     segs = [p for p, k in zip(paths, keep) if k]
     idx = np.flatnonzero(keep)
     lcg_out = LineCollection([], capstyle="round", zorder=2.8)            # dark theme: wide faint bloom ...
@@ -563,8 +584,8 @@ def main():
 
     sx = fig.add_axes([0.08, 0.065, 0.86, 0.075])
     tt = fmins / 60
-    sx.fill_between(tt, stuck_f, color=K_FILL, lw=0)
-    sx.plot(tt, stuck_f, color=K_LINE, lw=1.2)
+    sfill = sx.fill_between(tt, stuck_f, color=K_FILL, lw=0)
+    sline, = sx.plot(tt, stuck_f, color=K_LINE, lw=1.2)
     cur = sx.axvline(T0 / 60, color=INK, lw=1.2)
     dot, = sx.plot([], [], "o", color=INK, ms=4)
     sx.set_xlim(T0 / 60, T1 / 60); sx.set_ylim(0, stuck_f.max() * 1.15)
@@ -578,9 +599,32 @@ def main():
     fig.text(0.06, 0.012, "Dane: GPS autobusów ZTM, rozkład GTFS (mkuran.pl), OpenStreetMap · wtorek 24.11.2026",
              fontsize=7.4, color=K_FOOT, va="bottom")
 
-    nodata = np.array(matplotlib.colors.to_rgba(NODATA))
+    cur_pal = {}
+
+    def apply_palette(name):
+        """Recolour every static element + the ramp used by draw() (one run -> several palette stills)."""
+        global RAMP_STUCK
+        p = PALETTES[name]
+        cur_pal.update(p, nodata_rgba=np.array(matplotlib.colors.to_rgba(p["nodata"])))
+        RAMP_STUCK = p["ramp"]
+        fig.set_facecolor(p["bg"]); ax.set_facecolor(p["bg"]); sx.set_facecolor(p["bg"])
+        for c in wcolls:
+            c.set_facecolor(p["water"])
+        for h, c in roads.items():
+            c.set_color(p["roads"][h])
+        for key in ("parks", "bld"):
+            if key in bgl:
+                arr = np.asarray(bgl[key].get_array()).copy()
+                arr[:, :, :3] = matplotlib.colors.to_rgb(p["green" if key == "parks" else "bld"])
+                bgl[key].set_data(arr)
+        cbim.set_cmap(p["ramp"])
+        sfill.set_color(p["fill"]); sline.set_color(p["line"])
+        sx.grid(axis="y", color=p["rule"], lw=0.5)
+
+    apply_palette(pals[0])
 
     def draw(i):
+        nodata = cur_pal["nodata_rgba"]
         ratio, nb, cl = R[idx, i].astype(np.float32), NBH[idx, i].astype(np.float32), CL[idx, i]
         has = ~np.isnan(ratio)
         col = np.where(has[:, None], RAMP_STUCK(RATIO_NORM(np.clip(np.nan_to_num(ratio, nan=1), 0.2, 1.0))), nodata)
@@ -620,19 +664,21 @@ def main():
         for s in a.stills.split(","):
             h, mm = map(int, s.split(":"))
             i = int(np.flatnonzero(fmins == h * 60 + mm)[0])
-            draw(i)
-            for b in bgs:
-                set_bg(bgl, b)
-                btag = f"_bg-{b.replace('+', '-')}" if a.bgs else ""
-                f = outdir / f"still_{a.view}{SUFFIX}{btag}_{h:02d}{mm:02d}.png"
-                fig.savefig(f, dpi=135, facecolor=A_BG); print("  ", f.name)
+            for pn in pals:
+                apply_palette(pn)
+                draw(i)
+                for b in bgs:
+                    set_bg(bgl, b)
+                    btag = (f"_pal-{pn}" if a.pals else "") + (f"_bg-{b.replace('+', '-')}" if a.bgs else "")
+                    f = outdir / f"still_{a.view}{SUFFIX}{btag}_{h:02d}{mm:02d}.png"
+                    fig.savefig(f, dpi=135, facecolor=cur_pal["bg"]); print("  ", f.name)
         return
     frames = [int(np.flatnonzero(fmins == t)[0]) for t in range(T0, T1 + 1, STEP_MIN)]
     plt.rcParams["animation.ffmpeg_path"] = FFMPEG
     writer = animation.FFMpegWriter(fps=FPS, codec="libx264", bitrate=6000, extra_args=["-pix_fmt", "yuv420p"])
     out = outdir / f"autobusy_korki_{a.view}{SUFFIX}.mp4"
     anim = animation.FuncAnimation(fig, draw, frames=frames, blit=False)
-    anim.save(str(out), writer=writer, dpi=135, savefig_kwargs={"facecolor": A_BG})
+    anim.save(str(out), writer=writer, dpi=135, savefig_kwargs={"facecolor": cur_pal["bg"]})
     print("wrote", out, f"({len(frames)} frames, {len(frames) / FPS:.0f} s)")
 
 
