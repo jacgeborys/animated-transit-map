@@ -303,7 +303,7 @@ GREEN_LAYERS = ["forests", "parks", "grass", "meadow", "cemeteries", "allotments
 BG_MODE = os.environ.get("TA_BG", "parks+bld")      # none | parks | parks+bld
 GREEN_COL, BLD_COL = "#bac3b2", "#bebebb"
 if DARK:
-    GREEN_COL, BLD_COL = "#111a15", "#16171d"
+    GREEN_COL, BLD_COL = "#16261b", "#1e1f27"
 
 # palette variants (grey theme) to compare with --pals; "now" = the constants above
 _BRIGHT = dict(bg="#dfded9", water="#b4c7d4", rule="#cfcfca", green="#cdd8c3", bld="#d5d4cf", nodata="#c3c3be",
@@ -317,7 +317,7 @@ if not DARK:
     # stops placed so 80-100 % stays calm and red starts ~60 % (ramp position = (ratio - 0.2) / 0.8).
     # Background a shade darker than _BRIGHT so the palest free-flow lines don't dissolve; unserved roads GRADED
     # (motorway -> tertiary) and all a hair DARKER than the palest bus colour #f4e3c8, so no plain road outshines a bus line
-    _EMBER_DARK = dict(_BRIGHT, bg="#cfcec9", rule="#c0c0bb", green="#bfcab5", bld="#c6c5c0", nodata="#b4b4af",
+    _EMBER_DARK = dict(_BRIGHT, bg="#cfcec9", rule="#c0c0bb", green="#b3c2a6", bld="#bdbcb6", nodata="#b4b4af",
                        water="#a9bdcb", roads={1: "#e4e2dc", 2: "#e4e2dc", 3: "#dfded8", 4: "#dbdad5", 5: "#d6d5d0"},
                        ramp=_EMBER, fill="#f2b8ad", line="#b0122c", closed="#8e8e89")
     PALETTES.update(
