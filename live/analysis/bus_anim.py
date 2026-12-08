@@ -300,7 +300,7 @@ def draw_roads(ax, bounds):
 # delicate landscape under everything: greens (+ optionally buildings) from the OSM basemap, a hair off the background
 BASEMAP = Path(r"D:\QGIS\osm_basemap\warsaw")
 GREEN_LAYERS = ["forests", "parks", "grass", "meadow", "cemeteries", "allotments"]
-BG_MODE = os.environ.get("TA_BG", "parks")          # none | parks | parks+bld
+BG_MODE = os.environ.get("TA_BG", "parks+bld")      # none | parks | parks+bld
 GREEN_COL, BLD_COL = "#bac3b2", "#bebebb"
 if DARK:
     GREEN_COL, BLD_COL = "#111a15", "#16171d"
@@ -325,7 +325,8 @@ if not DARK:
         # tiny WHITE edge under the bus lines: lifts them off the background without the weight of a dark casing
         ember_dark_w1=dict(_EMBER_DARK, casing="#ffffff", casing_w=0.15),
         ember_dark_w2=dict(_EMBER_DARK, casing="#ffffff", casing_w=0.3))
-PAL = os.environ.get("TA_PAL", "now")
+# default: grey theme = ember on the darker background with a 0.15 pt white edge; dark theme keeps its glow ramp
+PAL = os.environ.get("TA_PAL", "now" if DARK else "ember_dark_w1")
 
 
 def basemap_layers(fig, ax, bounds, want=("parks", "bld")):
@@ -553,9 +554,13 @@ def main():
         sp.set_visible(False)
     cb.set_title(K_CB, fontsize=8.6, color=INK2, loc="left", pad=3)
     fig.text(0.56, 0.835, "autobusów na godzinę", fontsize=8.6, color=INK2, va="center")
+    key_edges = []
     for j, n in enumerate((10, 50, 150)):                                   # width key
         x = 0.56 + j * 0.13
         w = width(n) * lw_scale
+        key_edges.append(fig.add_artist(plt.Line2D([x, x + 0.04], [0.818, 0.818], lw=w, color="none",
+                                                    solid_capstyle="butt", transform=fig.transFigure)))
+        key_edges[-1].base_w = w
         fig.add_artist(plt.Line2D([x, x + 0.04], [0.818, 0.818], lw=w, color=K_WKEY, solid_capstyle="butt",
                                   transform=fig.transFigure))
         fig.text(x + 0.047, 0.818, f"{n}", fontsize=8.3, color=INK2, va="center")
@@ -630,6 +635,8 @@ def main():
         cbim.set_cmap(p["ramp"])
         sfill.set_color(p["fill"]); sline.set_color(p["line"])
         lcc.set_color(p.get("closed", CLOSED_COL)); lcc_key.set_color(p.get("closed", CLOSED_COL))
+        for ke in key_edges:                                    # width key shows the same edge as the map lines
+            ke.set_color(p.get("casing", "none")); ke.set_linewidth(ke.base_w + 2 * p.get("casing_w", 0) * lw_scale)
         sx.grid(axis="y", color=p["rule"], lw=0.5)
 
     apply_palette(pals[0])
