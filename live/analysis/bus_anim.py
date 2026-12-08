@@ -308,6 +308,8 @@ if DARK:
 # palette variants (grey theme) to compare with --pals; "now" = the constants above
 _BRIGHT = dict(bg="#dfded9", water="#b4c7d4", rule="#cfcfca", green="#cdd8c3", bld="#d5d4cf", nodata="#c3c3be",
                roads={1: "#fbfbf9", 2: "#fbfbf9", 3: "#f6f6f3", 4: "#f1f1ee", 5: "#ebebe7"})
+_EMBER = LinearSegmentedColormap.from_list("ember", [
+    (0.0, "#2d0010"), (0.2, "#7a0b26"), (0.4, "#c81d32"), (0.58, "#ee6a3c"), (0.76, "#f9b46a"), (1.0, "#f4e3c8")])
 PALETTES = {"now": dict(bg=A_BG, water=A_WATER, rule=A_RULE, green=GREEN_COL, bld=BLD_COL, nodata=NODATA,
                         roads={h: c for h, (_, c) in ROAD_STYLE.items()}, ramp=RAMP_STUCK, fill=K_FILL, line=K_LINE)}
 if not DARK:
@@ -320,9 +322,13 @@ if not DARK:
             "hotgreen", ["#3a0014", "#8c0d2c", "#d7263d", "#f46d43", "#fdbf6f", "#7fb89a"]), fill="#f2b8ad", line="#b0122c"),
         # one warm family, lightness rising monotonically stuck -> free (reads in greyscale / any colour vision);
         # stops placed so 80-100 % stays calm and red starts ~60 % (ramp position = (ratio - 0.2) / 0.8)
-        ember=dict(_BRIGHT, ramp=LinearSegmentedColormap.from_list("ember", [
-            (0.0, "#2d0010"), (0.2, "#7a0b26"), (0.4, "#c81d32"), (0.58, "#ee6a3c"), (0.76, "#f9b46a"),
-            (1.0, "#f4e3c8")]), fill="#f2b8ad", line="#b0122c", closed="#8e8e89"),
+        ember=dict(_BRIGHT, ramp=_EMBER, fill="#f2b8ad", line="#b0122c", closed="#8e8e89"),
+        **{k: dict(v, ramp=_EMBER, fill="#f2b8ad", line="#b0122c", closed="#8e8e89") for k, v in {
+            "ember_dark": dict(_BRIGHT, bg="#cfcec9", rule="#c0c0bb", green="#bfcab5", bld="#c6c5c0", nodata="#b4b4af",
+                               water="#a9bdcb"),
+            "ember_case": dict(_BRIGHT, casing="#5e5e5a", casing_w=0.35),
+            "ember_dark_case": dict(_BRIGHT, bg="#d6d5d0", rule="#c6c6c1", green="#c5d0bb", bld="#cccbc6",
+                                    nodata="#babab5", water="#aec1cf", casing="#77776f", casing_w=0.25)}.items()},
         # blue kept, but reached through a light neutral (no amber-slate mud in between)
         hot2=dict(_BRIGHT, ramp=LinearSegmentedColormap.from_list("hot2", [
             (0.0, "#2d0010"), (0.2, "#7a0b26"), (0.4, "#c81d32"), (0.58, "#ee6a3c"), (0.76, "#f6c79a"),
@@ -579,6 +585,9 @@ def main():
     Wn = sparse.diags((1 / deg).astype(np.float32)) @ W                  # row-normalised: average over route neighbours
     lc = LineCollection(segs, linewidths=0.5, colors=NODATA, capstyle="butt", zorder=3)
     ax.add_collection(lc)
+    # casing: thin dark edge under ALL lines (pale free-flow lines stay crisp on a light background)
+    lco = LineCollection([], capstyle="butt", zorder=2.95)
+    ax.add_collection(lco)
     lcc = LineCollection([], linewidths=1.6 * lw_scale, colors=CLOSED_COL, capstyle="butt", zorder=4)
     ax.add_collection(lcc)
     lcc_key = fig.add_artist(plt.Line2D([0.56, 0.60], [0.800, 0.800], lw=1.6, color=CLOSED_COL,
@@ -643,6 +652,13 @@ def main():
         # grey first, then thick before thin (busy trunks under the side streets), stuck last on top
         order = np.lexsort((-np.nan_to_num(ratio, nan=2), has))
         lc.set_segments([segs[j] for j in order]); lc.set_color(col[order]); lc.set_linewidth(lw[order])
+        cw = cur_pal.get("casing_w", 0)
+        if cw:
+            lo = lw[order]
+            lco.set_segments([segs[j] for j in order]); lco.set_color(cur_pal["casing"])
+            lco.set_linewidth(np.where(lo > 0, lo + 2 * cw * lw_scale, 0))
+        else:
+            lco.set_segments([])
         if DARK:
             # continuous glow: strength rises smoothly as speed drops (no threshold), strength AND colour are averaged
             # along the route (2 passes over the pooled neighbours, ~ +-240 m), drawn OPAQUE as colour pre-mixed with
