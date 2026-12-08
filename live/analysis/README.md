@@ -269,6 +269,12 @@ Known gaps: one weekday only; northbound Al. Prymasa Tysiąclecia mid-section ru
 ## Part 6 — congestion animation (`bus_anim.py`) and how to do the same for trams
 
 **Run (buses):** `TA_MODE=bus [TA_THEME=dark] py -3.11 bus_anim.py --view centre|mid|city [--stills 8:00,12:30]` (dark = near-black, jams glow, files `*_dark`; the version posted by MJN) (mid = centre extended north to Most Grota, 12.9 x 10.1 km)
+**Background (8.12):** `TA_BG=none|parks|parks+bld` (default `parks`) adds a delicate landscape from
+`D:\QGIS\osm_basemap\warsaw` (forests, parks, grass, meadow, cemeteries, allotments; buildings optional), one shade off
+the background. It is drawn ONCE into an image (`basemap_layers`; ~34k green + ~49k building polygons in the mid view
+would slow every frame) via a black-on-white mask -> alpha (a transparent canvas gave white edge halos on dark).
+Compare variants in one run: `--stills 8:00 --bgs none,parks,parks+bld` -> `still_<view>[_dark]_bg-<variant>_0800.png`.
+Thinnest lines thicker: `LW_0` 0.25 -> 0.45 pt, no-data 0.3 -> 0.45.
 (PowerShell: `$env:TA_MODE='bus'`). Needs `match_trips.py` + `network.py` in bus mode. ~1 min prep + ~8–10 min render
 per view → `_output/bus/anim/autobusy_korki_<view>.mp4` (git-ignored) and `still_<view>_HHMM.png`. Optional
 `TA_MEM_SHARE` (default 0.4 of free RAM). Method, parameters and every fix so far: Part 5, "Animation".

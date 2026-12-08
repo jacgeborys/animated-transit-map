@@ -18,6 +18,7 @@ import argparse
 import gc
 import os
 import json
+from pathlib import Path
 
 import numpy as np
 from scipy import sparse
@@ -61,7 +62,7 @@ RATIO_NORM = Normalize(0.2, 1.0)
 RAMP_STUCK = LinearSegmentedColormap.from_list("stuck", ["#2a0b4f", "#5b1a8e", "#a1258f", "#e0435e", "#f7883a", "#fde36a"])
 # line width (points) = LW_0 + LW_K * buses^LW_P (capped at LW_CAP): exponent > 0.5 -> few buses = hairline,
 # busy trunks swell
-LW_0, LW_K, LW_P, LW_CAP = 0.25, 0.06, 1.0, 300       # buses per HOUR; proportional (trunks ~15-20 % wider than ^0.9)
+LW_0, LW_K, LW_P, LW_CAP = 0.45, 0.06, 1.0, 300      # buses per HOUR; proportional (trunks ~15-20 % wider than ^0.9)
 MEM_SHARE = float(os.environ.get("TA_MEM_SHARE", 0.4))              # chunks / blocks are sized to this share of the RAM free at that moment
 NODATA = "#b9b9b5"
 # frame colours (grey background)
@@ -294,6 +295,71 @@ def draw_roads(ax, bounds):
         ax.add_collection(LineCollection(lines, colors=col, linewidths=lw, capstyle="round", zorder=2))
 
 
+# delicate landscape under everything: greens (+ optionally buildings) from the OSM basemap, a hair off the background
+BASEMAP = Path(r"D:\QGIS\osm_basemap\warsaw")
+GREEN_LAYERS = ["forests", "parks", "grass", "meadow", "cemeteries", "allotments"]
+BG_MODE = os.environ.get("TA_BG", "parks")          # none | parks | parks+bld
+GREEN_COL, BLD_COL = "#bac3b2", "#bebebb"
+if DARK:
+    GREEN_COL, BLD_COL = "#111a15", "#16171d"
+
+
+def basemap_layers(fig, ax, bounds, want=("parks", "bld")):
+    """Greens and buildings rendered ONCE into images (tens of thousands of polygons would otherwise be redrawn
+    on every frame). Returns {"parks": AxesImage, "bld": AxesImage}, both added to ax and visible."""
+    import geopandas as gpd
+    from matplotlib.collections import PolyCollection
+    x0, y0, x1, y1 = bounds
+    bb = tuple(gpd.GeoSeries([shapely.box(x0 - 200, y0 - 200, x1 + 200, y1 + 200)], crs=C.CRS).to_crs(4326).total_bounds)
+    fig.canvas.draw()
+    ext = ax.get_window_extent()
+    pw, ph = int(round(ext.width)) * 2, int(round(ext.height)) * 2        # 2x supersampled, smoothed down by imshow
+
+    def polys(names):
+        out = []
+        for n in names:
+            g = gpd.read_file(BASEMAP / f"{n}.gpkg", bbox=bb, columns=[]).to_crs(C.CRS).geometry
+            g = g[g.geom_type.isin(["Polygon", "MultiPolygon"])].clip(shapely.box(x0, y0, x1, y1))
+            for geom in g:
+                for p in getattr(geom, "geoms", [geom]):
+                    if p.geom_type == "Polygon" and p.area > 30:
+                        out.append(np.asarray(p.exterior.coords))
+        return out
+
+    def raster(pl, col):
+        # black-on-white MASK -> alpha; colour set afterwards (a transparent canvas blends antialiased edges
+        # towards white = bright outlines on the dark theme)
+        f2 = plt.figure(figsize=(pw / 100, ph / 100), dpi=100, facecolor="white")
+        a2 = f2.add_axes([0, 0, 1, 1]); a2.axis("off")
+        a2.add_collection(PolyCollection(pl, facecolors="black", edgecolors="black", linewidths=0.3))
+        a2.set_xlim(x0, x1); a2.set_ylim(y0, y1)
+        f2.canvas.draw()
+        m = 1 - np.asarray(f2.canvas.buffer_rgba())[:, :, 0].astype(np.float32) / 255
+        plt.close(f2)
+        img = np.empty(m.shape + (4,), np.float32)
+        img[:, :, :3] = matplotlib.colors.to_rgb(col)
+        img[:, :, 3] = m
+        return img
+
+    res = {}
+    for key, names, col, z in (("parks", GREEN_LAYERS, GREEN_COL, 0.5), ("bld", ["buildings"], BLD_COL, 0.6)):
+        if key not in want:
+            continue
+        pl = polys(names)
+        res[key] = ax.imshow(raster(pl, col), extent=(x0, x1, y0, y1), origin="upper", zorder=z,
+                             interpolation="antialiased")
+        print(f"basemap {key}: {len(pl):,} polygons")
+    ax.set_xlim(x0, x1); ax.set_ylim(y0, y1)
+    return res
+
+
+def set_bg(bgl, mode):
+    if "parks" in bgl:
+        bgl["parks"].set_visible(mode != "none")
+    if "bld" in bgl:
+        bgl["bld"].set_visible(mode == "parks+bld")
+
+
 def kernel():
     t = np.arange(-KH_MIN, KH_MIN + 1)
     w = np.exp(-0.5 * (t / SIGMA_MIN) ** 2)
@@ -417,7 +483,9 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--view", default="centre", choices=VIEWS)
     ap.add_argument("--stills", default="")
+    ap.add_argument("--bgs", default="", help="stills only: background variants to compare, e.g. none,parks,parks+bld")
     a = ap.parse_args()
+    bgs = a.bgs.split(",") if a.bgs else [BG_MODE]
     assert C.MODE == "bus", "run with TA_MODE=bus (trams: tram_anim.py)"
 
     cells, mins, DM, DT, NB, EX, paths, RP, SCH, W = prepare()
@@ -487,6 +555,11 @@ def main():
                               transform=fig.transFigure))
     fig.text(0.607, 0.800, "brak autobusów mimo rozkładu (zamknięcie, objazd)", fontsize=8, color=INK2, va="center")
     ax.set_xlim(bounds[0], bounds[2]); ax.set_ylim(bounds[1], bounds[3])
+    want = {"parks"} if any(b != "none" for b in bgs) else set()
+    if any("bld" in b for b in bgs):
+        want.add("bld")
+    bgl = basemap_layers(fig, ax, bounds, want) if want else {}
+    set_bg(bgl, bgs[0])
 
     sx = fig.add_axes([0.08, 0.065, 0.86, 0.075])
     tt = fmins / 60
@@ -511,7 +584,7 @@ def main():
         ratio, nb, cl = R[idx, i].astype(np.float32), NBH[idx, i].astype(np.float32), CL[idx, i]
         has = ~np.isnan(ratio)
         col = np.where(has[:, None], RAMP_STUCK(RATIO_NORM(np.clip(np.nan_to_num(ratio, nan=1), 0.2, 1.0))), nodata)
-        lw = np.where(cl, 0.0, np.where(has, width(nb) * lw_scale, 0.3 * lw_scale))
+        lw = np.where(cl, 0.0, np.where(has, width(nb) * lw_scale, 0.45 * lw_scale))
         lcc.set_segments([segs[j] for j in np.flatnonzero(cl)])
         # grey first, then thick before thin (busy trunks under the side streets), stuck last on top
         order = np.lexsort((-np.nan_to_num(ratio, nan=2), has))
@@ -548,8 +621,11 @@ def main():
             h, mm = map(int, s.split(":"))
             i = int(np.flatnonzero(fmins == h * 60 + mm)[0])
             draw(i)
-            f = outdir / f"still_{a.view}{SUFFIX}_{h:02d}{mm:02d}.png"
-            fig.savefig(f, dpi=135, facecolor=A_BG); print("  ", f.name)
+            for b in bgs:
+                set_bg(bgl, b)
+                btag = f"_bg-{b.replace('+', '-')}" if a.bgs else ""
+                f = outdir / f"still_{a.view}{SUFFIX}{btag}_{h:02d}{mm:02d}.png"
+                fig.savefig(f, dpi=135, facecolor=A_BG); print("  ", f.name)
         return
     frames = [int(np.flatnonzero(fmins == t)[0]) for t in range(T0, T1 + 1, STEP_MIN)]
     plt.rcParams["animation.ffmpeg_path"] = FFMPEG
