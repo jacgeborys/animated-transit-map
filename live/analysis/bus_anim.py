@@ -317,7 +317,16 @@ if not DARK:
         hot=dict(_BRIGHT, ramp=LinearSegmentedColormap.from_list(
             "hot", ["#3a0014", "#8c0d2c", "#d7263d", "#f46d43", "#fdbf6f", "#8fb3c4"]), fill="#f2b8ad", line="#b0122c"),
         hotgreen=dict(_BRIGHT, ramp=LinearSegmentedColormap.from_list(
-            "hotgreen", ["#3a0014", "#8c0d2c", "#d7263d", "#f46d43", "#fdbf6f", "#7fb89a"]), fill="#f2b8ad", line="#b0122c"))
+            "hotgreen", ["#3a0014", "#8c0d2c", "#d7263d", "#f46d43", "#fdbf6f", "#7fb89a"]), fill="#f2b8ad", line="#b0122c"),
+        # one warm family, lightness rising monotonically stuck -> free (reads in greyscale / any colour vision);
+        # stops placed so 80-100 % stays calm and red starts ~60 % (ramp position = (ratio - 0.2) / 0.8)
+        ember=dict(_BRIGHT, ramp=LinearSegmentedColormap.from_list("ember", [
+            (0.0, "#2d0010"), (0.2, "#7a0b26"), (0.4, "#c81d32"), (0.58, "#ee6a3c"), (0.76, "#f9b46a"),
+            (1.0, "#f4e3c8")]), fill="#f2b8ad", line="#b0122c", closed="#8e8e89"),
+        # blue kept, but reached through a light neutral (no amber-slate mud in between)
+        hot2=dict(_BRIGHT, ramp=LinearSegmentedColormap.from_list("hot2", [
+            (0.0, "#2d0010"), (0.2, "#7a0b26"), (0.4, "#c81d32"), (0.58, "#ee6a3c"), (0.76, "#f6c79a"),
+            (0.88, "#e6e4e6"), (1.0, "#9dbbd6")]), fill="#f2b8ad", line="#b0122c", closed="#8e8e89"))
 PAL = os.environ.get("TA_PAL", "now")
 
 
@@ -572,7 +581,7 @@ def main():
     ax.add_collection(lc)
     lcc = LineCollection([], linewidths=1.6 * lw_scale, colors=CLOSED_COL, capstyle="butt", zorder=4)
     ax.add_collection(lcc)
-    fig.add_artist(plt.Line2D([0.56, 0.60], [0.800, 0.800], lw=1.6, color=CLOSED_COL,
+    lcc_key = fig.add_artist(plt.Line2D([0.56, 0.60], [0.800, 0.800], lw=1.6, color=CLOSED_COL,
                               transform=fig.transFigure))
     fig.text(0.607, 0.800, "brak autobusów mimo rozkładu (zamknięcie, objazd)", fontsize=8, color=INK2, va="center")
     ax.set_xlim(bounds[0], bounds[2]); ax.set_ylim(bounds[1], bounds[3])
@@ -619,6 +628,7 @@ def main():
                 bgl[key].set_data(arr)
         cbim.set_cmap(p["ramp"])
         sfill.set_color(p["fill"]); sline.set_color(p["line"])
+        lcc.set_color(p.get("closed", CLOSED_COL)); lcc_key.set_color(p.get("closed", CLOSED_COL))
         sx.grid(axis="y", color=p["rule"], lw=0.5)
 
     apply_palette(pals[0])

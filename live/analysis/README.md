@@ -278,8 +278,12 @@ Thinnest lines thicker: `LW_0` 0.25 -> 0.45 pt, no-data 0.3 -> 0.45.
 **Palettes (8.12, grey theme, under evaluation):** `TA_PAL=now|bright|hot|hotgreen` (`PALETTES`); compare in one run
 with `--pals now,bright,hot,hotgreen` (`apply_palette` recolours bg, water, roads, greens, ramp, strip). `bright` =
 lighter bg #dfded9 + near-white roads; `hot` = bright + ramp burgundy -> red -> orange -> amber -> calm slate (free flow
-recedes, jams pop); `hotgreen` = same ending in green (muddy beige blend at 85-95 %). Known issue: the closure colour
-`CLOSED_COL` (#ecece8) is invisible on the bright background.
+recedes, jams pop); `hotgreen` = same ending in green (muddy beige blend at 85-95 %). Amber -> slate passes through grey
+mud and free flow ends DARKER than 85 % (greyscale check) -> "dirty". `ember` = one warm family burgundy -> red ->
+orange -> pale sand, lightness monotonic (safe under deutan/protan/tritan simulation and in greyscale), stops placed so
+80-100 % stays calm and red starts ~60 %; `hot2` = same but ending in light neutral -> pale blue (blue specks look
+noisy). Bright palettes use a mid-grey closure colour (`closed`), the pale #ecece8 vanished on the bright background.
+Front-runner: `ember`.
 (PowerShell: `$env:TA_MODE='bus'`). Needs `match_trips.py` + `network.py` in bus mode. ~1 min prep + ~8–10 min render
 per view → `_output/bus/anim/autobusy_korki_<view>.mp4` (git-ignored) and `still_<view>_HHMM.png`. Optional
 `TA_MEM_SHARE` (default 0.4 of free RAM). Method, parameters and every fix so far: Part 5, "Animation".
