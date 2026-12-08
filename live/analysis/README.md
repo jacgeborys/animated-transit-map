@@ -283,7 +283,7 @@ What a frame shows (final state 7.12.2026):
 - background: OSM roads hierarchy 1–5; bottom strip: city-wide vehicles "standing in traffic" (signed excess / 60)
 
 ## Part 7 — tram animation: time lost along every street (`tram_anim.py`, 7–8.12.2026)
-**Run:** `py -3.11 tram_anim.py --view centre|mid|city [--stills 8:00,12:30]` (tram mode = TA_MODE unset). Needs
+**Run:** `py -3.11 tram_anim.py --view centre|mid|city [--group marszalkowska|jerozolimskie|jp2|solidarnosci] [--stills 8:00,12:30]` (tram mode = TA_MODE unset). Needs
 `match_trips.py`, `network.py`, `near_side.py`, `slow_running.py` (its `slowrun_bins_` cache). ~30 s prep, ~5–10 min
 render → `_output/anim/tramwaje_<view>.mp4` (git-ignored), stills `tram_still_<view>_HHMM.png`.
 Shares `pool_matrix()`, `cell_paths()`, `draw_roads()`, smoothing constants and the frame layout with `bus_anim.py`.
@@ -321,6 +321,18 @@ junctions swell and slow stretches run as long bands. Two causes stacked outward
   over 4-40 s/100 m, blue #4f8dff -> #0b2b86 over 2-12 s/100 m. Tried and dropped: light outlines on the outer edge
   (white arcs inside junction blobs).
 - Centre view for trams (`TVIEWS`) reaches ~400 m further south than the bus one (637600, 487400, half 4460).
+- **Placement of stops (8.12, Rakowiecka E of Al. Niepodległości):** a bulge showed on the 50-350 m east of the
+  junction although trams stand there ~0 s/tram (eastbound wait 18 s/tram WEST of it, westbound 7 s in the 50 m east
+  of it). Cause: stop losses were pooled with route neighbours (+-80 m cells) AND smoothed along the track -> spilled
+  ~200 m past the junction. Now: `CELL` 40 m for trams; stop tables (D, LS, NB) are NOT pooled (only slow rolling DV,
+  LW is; its validity check uses pooled distance `Dp`); stops are smoothed UPSTREAM along the shape (sigma 80 m back,
+  25 m forward: `STOP_UPSTREAM_SAMPLES`, `STOP_DOWNSTREAM_SAMPLES`) -> teardrops that close at the stop line, like a
+  queue; slow rolling stays symmetric (`SMOOTH_SAMPLES` 30 m). Tried: upstream 60 m / forward 10 m = sharp "shark
+  fins"; no pooling + symmetric 30 m = thin thorns. `TURN_DEG` 30 (shorter cells turn less each; 70 curves).
+- **Line groups** (`--group marszalkowska|jerozolimskie|jp2|solidarnosci`, `GROUPS`): only those lines' trips
+  (4 15 16 18 / 7 9 22 24 25 / 10 11 17 19 33 / 13 20 23 26), bands x1.6 (`GROUP_W`), no static labels, title
+  "linie ...", strip = those lines only. Output `tramwaje_<group>_<view>.mp4`, stills `tram_still_<group>_...`.
+  A crossing line of another group is simply not drawn, so each corridor reads without junction clutter.
 - Halt = interval < 5 km/h OR < `HALT_KMH` 12 km/h — with ~10 s GPS a red + a few metres of rolling averages > 5 km/h
   (Marszałkowska Centrum – Pl. Konstytucji: 35 % of "moving" time in intervals < 15 km/h). Real restrictions stay
   above (Most Gdański 20, switch zones ~18).
