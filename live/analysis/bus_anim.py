@@ -324,16 +324,16 @@ if not DARK:
     # halo: the dark theme's glow mechanism with each line's OWN colour pre-mixed into the background - free flow
     # (lighter than the background) glows, jams (darker) cast a soft shadow, mid values ~ background vanish.
     # Value = strength factor on the dark glow's alphas.
-    # The wide halo (dark glow's widths, colour mixed into the grey) looked dirty -> under test: a NARROW glow hugging
-    # the white edge (halo_layers = (alpha, width x line, + pt) outer / inner), light lines' glow pushed towards
-    # white (halo_white), jams' shadow faint (halo_shadow) or none
-    _GLOW = dict(_SPOT, halo=1.0, halo_white=0.75, halo_layers=((0.35, 1.0, 2.0), (0.7, 1.0, 1.1)))
-    PALETTES.update({"spotlight": _SPOT, "spotlight-glow": dict(_GLOW, halo_shadow=0.35),
-                     "spotlight-glow-only": dict(_GLOW, halo_shadow=0.0),
-                     # edge in the line's own colour, lightened, instead of plain white (+ the same tint glowing out)
-                     "spotlight-tint": dict(_SPOT, casing_tint=0.55),
-                     "spotlight-tint-glow": dict(_SPOT, casing_tint=0.55, halo=1.0, halo_tint=0.55,
-                                                 halo_layers=((0.35, 1.0, 2.0), (0.7, 1.0, 1.1)))})
+    # edge variants (9.12; the wide halo mixed into the grey looked dirty, a white/tinted edge hid any glow):
+    # outline = white edge clearly OUTSIDE the line, lines at least min_lw pt so the rim can't swallow thin ones;
+    # glow = no edge, thin glow in the line's own colour lightened (halo_tint); shade = no edge, thin shade in the
+    # line's own colour, semi-transparent. halo_layers = (alpha, width x line, + pt) for the outer / inner ring
+    PALETTES.update({"spotlight": _SPOT,
+                     "spotlight-outline": dict(_SPOT, casing_w=0.3, min_lw=0.7),
+                     "spotlight-glow": dict(_SPOT, casing_w=0, halo=1.0, halo_tint=0.5,
+                                            halo_layers=((0.45, 1.0, 1.6), (0.9, 1.0, 0.7))),
+                     "spotlight-shade": dict(_SPOT, casing_w=0, halo=1.0, halo_tint=0.0,
+                                             halo_layers=((0.12, 1.0, 1.6), (0.3, 1.0, 0.7)))})
 # default: grey theme = spotlight (0.2 pt white edge, no halo); dark theme keeps its own glow ramp
 PAL = os.environ.get("TA_PAL", "now" if DARK else "spotlight")
 
@@ -657,6 +657,8 @@ def main():
         has = ~np.isnan(ratio)
         col = np.where(has[:, None], RAMP_STUCK(RATIO_NORM(np.clip(np.nan_to_num(ratio, nan=1), 0.2, 1.0))), nodata)
         lw = np.where(cl, 0.0, np.where(has, width(nb) * lw_scale, 0.45 * lw_scale))
+        if cur_pal.get("min_lw"):
+            lw = np.where(lw > 0, np.maximum(lw, cur_pal["min_lw"] * lw_scale), 0)
         bgc = np.array(matplotlib.colors.to_rgb(cur_pal["bg"]))
         lcc.set_segments([segs[j] for j in np.flatnonzero(cl)])
         # grey first, then thick before thin (busy trunks under the side streets), stuck last on top
@@ -690,6 +692,8 @@ def main():
                 rs, gs = Wn @ rs, Wn @ gs
             gs, rs = gs[idx], rs[idx]
             gs = gs * np.clip(np.sqrt(nb / 40), 0.5, 1.0)                  # quiet side streets glow less than trunks
+            if not DARK:                                    # light halo: each line's EXACT colour, every line
+                rs, gs = rf[idx], np.ones(len(idx), np.float32)
             if DARK:
                 show = np.flatnonzero((gs > 0.04) & ~cl)
                 show = show[np.argsort(gs[show])]                           # strongest glow drawn last
