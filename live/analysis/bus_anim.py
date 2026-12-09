@@ -316,7 +316,7 @@ if not DARK:
     # darker than the palest bus colour, so no plain road outshines a bus line; 0.2 pt WHITE edge under the bus lines
     # (a dark casing made every line a heavy tube).
     _STOPS = (0.0, 0.2, 0.4, 0.58, 0.76, 1.0)
-    _SPOT = dict(bg="#cfcec9", rule="#c0c0bb", green="#c2cbb9", bld="#c9c8c3", nodata="#b4b4af", water="#a9bdcb",
+    _SPOT = dict(bg="#cfcec9", rule="#c0c0bb", green="#c2cbb9", bld="#c9c8c3", nodata="#f1ebe6", water="#a9bdcb",
                  roads={1: "#e4e2dc", 2: "#e4e2dc", 3: "#dfded8", 4: "#dbdad5", 5: "#d6d5d0"}, closed="#8e8e89",
                  ramp=LinearSegmentedColormap.from_list("spotlight", list(zip(_STOPS, [
                      "#1e0508", "#7a0f1d", "#d0262c", "#ec7462", "#ecd6cc", "#f1ebe6"]))),
@@ -327,13 +327,15 @@ if not DARK:
     # edge variants (9.12; the wide halo mixed into the grey looked dirty, a white/tinted edge hid any glow):
     # outline = white edge clearly OUTSIDE the line, lines at least min_lw pt so the rim can't swallow thin ones;
     # glow = no edge, thin glow in the line's own colour lightened (halo_tint); shade = no edge, thin shade in the
-    # line's own colour, semi-transparent. halo_layers = (alpha, width x line, + pt) for the outer / inner ring
+    # line's own colour, semi-transparent. halo_layers = (alpha, width x line, + pt) for the outer / inner ring; the
+    # rings GROW with the line (x1.45 / x1.2 + a small fixed part) - a fixed +1.6 pt was 3x a side street and a hairline
+    # on trunks. nodata = the free-flow colour: a stretch with no bus for an hour stays quietly white (no grey flicker)
     PALETTES.update({"spotlight": _SPOT,
                      "spotlight-outline": dict(_SPOT, casing_w=0.3, min_lw=0.7),
                      "spotlight-glow": dict(_SPOT, casing_w=0, halo=1.0, halo_tint=0.5,
-                                            halo_layers=((0.45, 1.0, 1.6), (0.9, 1.0, 0.7))),
+                                            halo_layers=((0.45, 1.45, 0.8), (0.9, 1.2, 0.35))),
                      "spotlight-shade": dict(_SPOT, casing_w=0, halo=1.0, halo_tint=0.0,
-                                             halo_layers=((0.12, 1.0, 1.6), (0.3, 1.0, 0.7)))})
+                                             halo_layers=((0.12, 1.45, 0.8), (0.3, 1.2, 0.35)))})
 # default: grey theme = spotlight with a thin glow in the line's own colour, lightened (chosen 9.12); dark keeps its glow ramp
 PAL = os.environ.get("TA_PAL", "now" if DARK else "spotlight-glow")
 

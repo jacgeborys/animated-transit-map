@@ -287,6 +287,9 @@ Known gaps: one weekday only; northbound Al. Prymasa Tysiąclecia mid-section ru
   route-averaged). Halo is drawn UNDER line and edge, so it only shows outwards. Dropped: wide halo mixed into the grey
   (dirty), white-pushed glow, edge tinted in the line colour (lines blended into each other).
 - Thinnest lines thicker: `LW_0` 0.25 -> 0.45 pt, no-data 0.3 -> 0.45.
+- Glow rings grow with the line (`halo_layers` x1.45 / x1.2 + 0.8 / 0.35 pt; a fixed +1.6 pt was 3x a side street
+  and a hairline on trunks). No bus for an hour (after the 60 min hold) = thin line in the FREE-FLOW colour, not grey
+  (`nodata` #f1ebe6) - no grey/colour flicker on quiet streets in the morning and evening.
 - Clock in fixed character slots (`fixed_clock`, 9.12): right-aligned proportional digits changed width every minute and the
   hours jumped; now each character is centred in a cell as wide as the widest digit (tabular figures by hand).
 - Compare in one run: `--stills 8:00,17:00 --pals spotlight,spotlight-halo [--bgs none,parks,parks+bld]` ->
