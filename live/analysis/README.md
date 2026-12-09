@@ -318,6 +318,12 @@ Known gaps: one weekday only; northbound Al. Prymasa Tysiąclecia mid-section ru
   Sharp turns (174's U-turn at Rondo ONZ): the +-1 joining sample is added only when it heads the same way (<= 45 deg;
   a sample already on the next leg, offset 14 m to ITS right, poked out), and a short piece (< 40 m) that is only a
   section of a turn (the shape heads another way before AND after it) is not drawn: 671 cells lose their stub.
+- **Timetable threshold + white widths (9.12):** the default network keeps a cell when >= 1 bus/hour is SCHEDULED on
+  average over the window (`SCHED_MIN_H`; 7 trips for 5-12:15, 18 for a full day) - with the 40/day GPS threshold a
+  2/h line (160 on Al. Jana Pawla II between Rondo ONZ and Kino Femina, 15 / 14 trips) vanished where it runs alone.
+  53,910 cells (was ~39k). The observed threshold (`MIN_TRIPS_DAY`) still decides nothing about drawing. White
+  (no-data) lines are drawn at the width of their SCHEDULED buses/hour (`SCHH` from `all_frames`), not 0.45 pt, so the
+  network shows its structure from the first frame.
 - Clock in fixed character slots (`fixed_clock`, 9.12): right-aligned proportional digits changed width every minute and the
   hours jumped; now each character is centred in a cell as wide as the widest digit (tabular figures by hand).
 - Compare in one run: `--stills 8:00,17:00 --pals spotlight,spotlight-halo [--bgs none,parks,parks+bld]` ->

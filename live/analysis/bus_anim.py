@@ -52,6 +52,7 @@ T0 = 5 * 60
 T1 = (lambda v: int(v.split(":")[0]) * 60 + int(v.split(":")[1]))(os.environ.get("TA_T1", "23:00"))
 MIN_BUSES_H = 3                # smoothed buses/hour needed to MEASURE a colour (below: hold the last one)
 MIN_TRIPS_DAY = 40
+SCHED_MIN_H = 1.0              # default network: a cell is kept when >= 1 bus/hour is SCHEDULED through it (window avg)
 REF_MIN_BUSES = 2              # buses an hour (pooled average) for that hour to count towards free flow
 MAX_KMH = 90                   # GPS jump filter (was dm < 300 m: dropped 11 % of the distance, mostly normal 30-50 km/h driving)
 OFFSET_M = 14                   # right-hand offset of each direction's line (thick lines: keep directions apart)
@@ -272,9 +273,12 @@ def prepare():
     sc_cells = pd.DataFrame({"cell": ckey, "shape_id": ns.shape_id.to_numpy()}).drop_duplicates()
     sc_cells["n"] = sc_cells.shape_id.map(n_sh).fillna(0)
     sched_n = sc_cells.groupby("cell").n.sum()
-    good = np.union1d(cu[cn >= min_trips], sched_n.index[sched_n >= min_trips].to_numpy())
+    # timetable threshold: 1 bus/hour on average over the window (with 40/day = 16 by noon, a 2/h line like 160 on
+    # Al. Jana Pawla II between Rondo ONZ and Kino Femina - 15 / 14 trips - vanished where it runs alone)
+    min_sched = max(4, round(SCHED_MIN_H * (T1 - T0) / 60))
+    good = np.union1d(cu[cn >= min_trips], sched_n.index[sched_n >= min_sched].to_numpy())
     print(f"cells kept: {len(good):,} ({(cn >= min_trips).sum():,} by observed buses, "
-          f"{(sched_n >= min_trips).sum():,} by scheduled ones)")
+          f"{(sched_n >= min_sched).sum():,} by >= {min_sched} scheduled ones)")
     cells = pd.DataFrame(index=pd.Index(good, name="cell"))
     cells["k"] = np.arange(len(cells))
     nc = len(cells)
@@ -535,6 +539,7 @@ def all_frames(DM, DT, NB, RP, mins, SCH, W, RAW):
     nc, nf = DM.shape[0], int(f.sum())
     R = np.full((nc, nf), np.nan, np.float16)
     NBH = np.zeros((nc, nf), np.float16)
+    SCHH = np.zeros((nc, nf), np.float16)                                 # scheduled buses/hour (width of white lines)
     flag = np.zeros((nc, nf), bool)
     rp = np.nan_to_num(RP).astype(np.float32)
     b = 0
@@ -549,6 +554,7 @@ def all_frames(DM, DT, NB, RP, mins, SCH, W, RAW):
         # closures: buses scheduled but (almost) none observed - matched NOR in the raw GPS (very late buses in peak
         # jams go unmatched although physically there: Krakowska, Wolczynska, Grojecka 24.11 - not closures)
         sch = sm(SCH[s])[:, f] * 60
+        SCHH[s] = sch
         raw = sm(M[gidx[s]])[:, f] * 60
         flag[s] = (sch >= CLOSE_MIN_SCHED_H) & (nbh < CLOSE_MAX_SHARE * sch) & (raw < CLOSE_MAX_SHARE * sch)
         del dm, dt, nbh, ok, ratio, sch, raw
@@ -570,7 +576,7 @@ def all_frames(DM, DT, NB, RP, mins, SCH, W, RAW):
             if a1 - a0 >= CLOSE_MIN_MIN:
                 closed[r, a0:a1] = True
     R[closed] = np.nan
-    return R, NBH, mins[f], closed
+    return R, NBH, mins[f], closed, SCHH
 
 
 def log_closures(cells, CL, fmins):
@@ -618,7 +624,7 @@ def main():
     # network-wide: buses 'standing' in traffic = excess s vs free flow per minute / 60
     stuck = EX / 60                       # signed sum: random +- noise cancels, real delay stays
     stuck_s = np.convolve(stuck, kernel(), mode="same")
-    R, NBH, fmins, CL = all_frames(DM, DT, NB, RP, mins, SCH, W, raw_vehicles(cells, mins))
+    R, NBH, fmins, CL, SCHH = all_frames(DM, DT, NB, RP, mins, SCH, W, raw_vehicles(cells, mins))
     del DM, DT, NB, SCH; gc.collect()                                   # only R / NBH / CL are needed to draw
     log_closures(cells, CL, fmins)
     stuck_f = stuck_s[(mins >= T0) & (mins <= T1)]
@@ -742,7 +748,9 @@ def main():
         ratio, nb, cl = R[idx, i].astype(np.float32), NBH[idx, i].astype(np.float32), CL[idx, i]
         has = ~np.isnan(ratio)
         col = np.where(has[:, None], RAMP_STUCK(RATIO_NORM(np.clip(np.nan_to_num(ratio, nan=1), 0.2, 1.0))), nodata)
-        lw = np.where(cl, 0.0, np.where(has, width(nb) * lw_scale, 0.45 * lw_scale))
+        # no measured colour (yet): the default white line at the width of its SCHEDULED buses/hour, so the network
+        # shows its real structure from the first frame instead of 0.45 pt hairlines
+        lw = np.where(cl, 0.0, np.where(has, width(nb), width(SCHH[idx, i].astype(np.float32))) * lw_scale)
         if cur_pal.get("min_lw"):
             lw = np.where(lw > 0, np.maximum(lw, cur_pal["min_lw"] * lw_scale), 0)
         bgc = np.array(matplotlib.colors.to_rgb(cur_pal["bg"]))
