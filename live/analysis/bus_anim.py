@@ -216,11 +216,14 @@ def prepare():
         pairs.append(np.unique(cell * 32768 + trip) // 32768)               # distinct (cell, bus); trips < 32768
         n_pieces += len(cell); n_chunks += 1
     cu, cn = np.unique(np.concatenate(pairs), return_counts=True)
-    good = cu[cn >= MIN_TRIPS_DAY]
+    # a partial day (TA_T1 < 23:00) scales the threshold to the hours covered - with 40/day a 5-12 snapshot dropped
+    # every street with < 40 buses by noon, default lines included (9.12)
+    min_trips = max(8, round(MIN_TRIPS_DAY * min(1.0, (T1 - T0) / (23 * 60 - T0))))
+    good = cu[cn >= min_trips]
     cells = pd.DataFrame(index=pd.Index(good, name="cell"))
     cells["k"] = np.arange(len(cells))
     nc = len(cells)
-    print(f"{len(iv):,} intervals -> {n_pieces:,} 10 m pieces in {n_chunks} chunk(s); {nc:,} cells >= {MIN_TRIPS_DAY} buses/day")
+    print(f"{len(iv):,} intervals -> {n_pieces:,} 10 m pieces in {n_chunks} chunk(s); {nc:,} cells >= {min_trips} buses/day")
 
     # pass 2: everything straight into the final (cell x minute) / (cell x hour) tables
     mins = np.arange(T0 - KH_MIN, T1 + KH_MIN + 1)

@@ -296,6 +296,8 @@ Known gaps: one weekday only; northbound Al. Prymasa Tysiąclecia mid-section ru
   and footer show the date from `ta_config.day_label()` ("cała doba w 36 sekund" dropped: not 24 h, and the
   length is visible anyway); file names carry the date. Older outputs: `_output/bus/anim/archive_20261209/`.
   For a new day: `TA_MODE=bus TA_DATE=... ` match_trips -> network -> bus_corridors -> bus_anim.
+  A partial day scales `MIN_TRIPS_DAY` (40 buses/day per cell) to the hours covered (9.12 5-12 h: 16) - with 40 the
+  midday snapshot kept 15k of ~36k cells and whole streets (default lines included) vanished.
 - Clock in fixed character slots (`fixed_clock`, 9.12): right-aligned proportional digits changed width every minute and the
   hours jumped; now each character is centred in a cell as wide as the widest digit (tabular figures by hand).
 - Compare in one run: `--stills 8:00,17:00 --pals spotlight,spotlight-halo [--bgs none,parks,parks+bld]` ->
