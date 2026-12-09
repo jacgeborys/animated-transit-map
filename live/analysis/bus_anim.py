@@ -394,6 +394,23 @@ def set_bg(bgl, mode):
         bgl["bld"].set_visible(mode == "parks+bld")
 
 
+def fixed_clock(fig, x_right, y, kw):
+    """Clock "HH:MM" in FIXED character slots (tabular figures by hand - matplotlib can't switch on the font's tnum):
+    every character centred in its own cell, cells as wide as the widest digit, so nothing shifts as the minutes
+    change; right edge at x_right; before 10:00 the hour-tens cell stays empty. Returns 5 Text artists."""
+    r = fig.canvas.get_renderer()
+
+    def w(txt):
+        t = fig.text(0, 0, txt, ha="center", **kw)
+        e = t.get_window_extent(r).width / fig.bbox.width
+        t.remove()
+        return e
+    dw, cw = max(w(d) for d in "0123456789"), w(":")
+    xs = [x_right - 3.5 * dw - cw, x_right - 2.5 * dw - cw, x_right - 2 * dw - cw / 2, x_right - 1.5 * dw,
+          x_right - 0.5 * dw]
+    return [fig.text(x, y, "", ha="center", **kw) for x in xs]
+
+
 def kernel():
     t = np.arange(-KH_MIN, KH_MIN + 1)
     w = np.exp(-0.5 * (t / SIGMA_MIN) ** 2)
@@ -573,7 +590,7 @@ def main():
         fig.add_artist(plt.Line2D([x, x + 0.04], [0.818, 0.818], lw=w, color=K_WKEY, solid_capstyle="butt",
                                   transform=fig.transFigure))
         fig.text(x + 0.047, 0.818, f"{n}", fontsize=8.3, color=INK2, va="center")
-    clock = fig.text(0.94, 0.965, "", fontsize=30, fontweight=800, family=HEAD, ha="right", va="top", color=INK)
+    clock = fixed_clock(fig, 0.94, 0.965, dict(fontsize=30, fontweight=800, family=HEAD, va="top", color=INK))
 
     ax = fig.add_axes([0.02, 0.175, 0.96, 0.612]); ax.set_aspect("equal"); ax.axis("off"); ax.set_facecolor(A_BG)
     n0 = len(ax.collections)
@@ -721,9 +738,10 @@ def main():
                 lcx.set_color(np.c_[bmix * (1 - aa) + gcol * aa, np.ones(len(show))])
                 lcx.set_linewidth(np.maximum(lw[show], 0.6) * wmul + wadd)  # halo scales with the line
         t = fmins[i]
-        clock.set_text(f"{t // 60}:{t % 60:02d}")
+        for c_, ch in zip(clock, f"{t // 60:>2}:{t % 60:02d}"):
+            c_.set_text(ch.strip())
         cur.set_xdata([t / 60, t / 60]); dot.set_data([t / 60], [stuck_f[i]])
-        return lcg_out, lcg, lc, lcc, clock, cur, dot
+        return (lcg_out, lcg, lc, lcc, *clock, cur, dot)
 
     outdir = C.OUT / "anim"
     outdir.mkdir(parents=True, exist_ok=True)
