@@ -339,6 +339,17 @@ if not DARK:
         _r = LinearSegmentedColormap.from_list(_n, list(zip(_STOPS, _cols)))
         PALETTES[_n] = dict(_EMBER_DARK, ramp=_r, casing="#ffffff", casing_w=0.2,
                             fill=matplotlib.colors.to_hex(_r(0.82)), line=matplotlib.colors.to_hex(_r(0.35)))
+    # idea 1 "haze" (soft red blur around jams, light-theme version of the dark glow) and idea 3 "fade" (quiet
+    # streets recede into the background by bus volume), on rocket and on spotlight2 (free flow light warm grey
+    # instead of near-white - read as white roads - and stronger reds)
+    _r = LinearSegmentedColormap.from_list("spotlight2", list(zip(_STOPS, [
+        "#1e0508", "#7a0f1d", "#d0262c", "#ec7462", "#ecd6cc", "#f1ebe6"])))
+    PALETTES["spotlight2"] = dict(PALETTES["spotlight"], ramp=_r)
+    for _b in ("rocket", "spotlight2"):
+        PALETTES[f"{_b}_haze"] = dict(PALETTES[_b], haze="#e0302f")
+        PALETTES[f"{_b}_fade"] = dict(PALETTES[_b], fade=True)
+        PALETTES[f"{_b}_haze_fade"] = dict(PALETTES[_b], haze="#e0302f", fade=True)
+FADE_FULL_NB, FADE_MIN = 40, 0.3      # fade: full strength from 40 buses/h, quietest streets keep 30 % of their colour
 # default: grey theme = ember on the darker background with a 0.2 pt white edge; dark theme keeps its glow ramp
 PAL = os.environ.get("TA_PAL", "now" if DARK else "ember_dark_w1")
 
@@ -634,6 +645,7 @@ def main():
         """Recolour every static element + the ramp used by draw() (one run -> several palette stills)."""
         global RAMP_STUCK
         p = PALETTES[name]
+        cur_pal.clear()                                          # no leftovers (haze, fade, casing) from the previous palette
         cur_pal.update(p, nodata_rgba=np.array(matplotlib.colors.to_rgba(p["nodata"])))
         RAMP_STUCK = p["ramp"]
         fig.set_facecolor(p["bg"]); ax.set_facecolor(p["bg"]); sx.set_facecolor(p["bg"])
@@ -661,6 +673,12 @@ def main():
         has = ~np.isnan(ratio)
         col = np.where(has[:, None], RAMP_STUCK(RATIO_NORM(np.clip(np.nan_to_num(ratio, nan=1), 0.2, 1.0))), nodata)
         lw = np.where(cl, 0.0, np.where(has, width(nb) * lw_scale, 0.45 * lw_scale))
+        bgc = np.array(matplotlib.colors.to_rgb(cur_pal["bg"]))
+        fa = None
+        if cur_pal.get("fade"):
+            # quiet streets recede: colour pre-mixed with the background by bus volume (trunks full strength)
+            fa = np.clip(np.sqrt(nb / FADE_FULL_NB), FADE_MIN, 1.0)[:, None]
+            col = col.copy(); col[:, :3] = bgc * (1 - fa) + col[:, :3] * fa
         lcc.set_segments([segs[j] for j in np.flatnonzero(cl)])
         # grey first, then thick before thin (busy trunks under the side streets), stuck last on top
         order = np.lexsort((-np.nan_to_num(ratio, nan=2), has))
@@ -668,11 +686,16 @@ def main():
         cw = cur_pal.get("casing_w", 0)
         if cw:
             lo = lw[order]
-            lco.set_segments([segs[j] for j in order]); lco.set_color(cur_pal["casing"])
+            lco.set_segments([segs[j] for j in order])
+            ec = np.array(matplotlib.colors.to_rgb(cur_pal["casing"]))
+            lco.set_color(ec if fa is None else bgc * (1 - fa[order]) + ec * fa[order])   # edge fades with its line
             lco.set_linewidth(np.where(lo > 0, lo + 2 * cw * lw_scale, 0))
         else:
             lco.set_segments([])
-        if DARK:
+        haze = cur_pal.get("haze")
+        if not DARK and not haze:
+            lcg_out.set_segments([]); lcg.set_segments([])
+        if DARK or haze:
             # continuous glow: strength rises smoothly as speed drops (no threshold), strength AND colour are averaged
             # along the route (2 passes over the pooled neighbours, ~ +-240 m), drawn OPAQUE as colour pre-mixed with
             # the background so overlapping halos of neighbouring cells don't stack into beads
@@ -686,11 +709,17 @@ def main():
             gs = gs * np.clip(np.sqrt(nb / 40), 0.5, 1.0)                  # quiet side streets glow less than trunks
             show = np.flatnonzero((gs > 0.04) & ~cl)
             show = show[np.argsort(gs[show])]                               # strongest glow drawn last
-            gcol = RAMP_STUCK(RATIO_NORM(np.clip(rs[show], 0.2, 1.0)))[:, :3]
-            for lcx, a, wmul, wadd in ((lcg_out, 0.14, 3.2, 2.0), (lcg, 0.32, 1.9, 1.2)):
+            if DARK:
+                gcol = RAMP_STUCK(RATIO_NORM(np.clip(rs[show], 0.2, 1.0)))[:, :3]
+                layers, bmix = ((lcg_out, 0.14, 3.2, 2.0), (lcg, 0.32, 1.9, 1.2)), bg_rgb
+            else:
+                # light theme "heat haze": ONE warm red (a near-black jam colour would make a grey smudge), fainter
+                gcol = np.tile(matplotlib.colors.to_rgb(haze), (len(show), 1))
+                layers, bmix = ((lcg_out, 0.30, 4.0, 3.0), (lcg, 0.50, 2.2, 1.8)), bgc
+            for lcx, a, wmul, wadd in layers:
                 aa = (a * gs[show])[:, None]
                 lcx.set_segments([segs[j] for j in show])
-                lcx.set_color(np.c_[bg_rgb * (1 - aa) + gcol * aa, np.ones(len(show))])
+                lcx.set_color(np.c_[bmix * (1 - aa) + gcol * aa, np.ones(len(show))])
                 lcx.set_linewidth(np.maximum(lw[show], 0.6) * wmul + wadd)  # halo scales with the line
         t = fmins[i]
         clock.set_text(f"{t // 60}:{t % 60:02d}")
