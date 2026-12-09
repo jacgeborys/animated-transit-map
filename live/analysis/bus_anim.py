@@ -149,17 +149,23 @@ def pool_matrix(ckey, sh_codes, cells):
     return (W + sparse.identity(nc, format="csr")).astype(np.float32)
 
 
-def cell_paths(ns, ckey, cells, obs, good_drawn, offset=OFFSET_M, dup_m=12):
+def cell_paths(ns, ckey, cells, obs, good_drawn, offset=OFFSET_M, dup_m=12, extra_min=4, sched=None):
     """Geometry: each cell drawn along EVERY distinct track of the shapes through it (+-1 sample so neighbouring cells
     join), offset right. Returns per cell a list of polylines (or None).
     One shape per cell (the busiest) left gaps where that shape only clipped the 80 m square's corner while a quieter
     line ran straight through it (9.12: line 103 at Ostroroga drawn along 106/136, 157 at Muranowska along 116).
     Per (cell, shape) the longest contiguous run of samples (a loop can pass a cell twice); a run is a duplicate - and
     dropped - when its start, middle and end all lie within dup_m of a track already kept in that cell (another line on
-    the same street). Busiest shapes first, so a shared street is drawn from the best-observed one."""
+    the same street). Only shapes with buses in the window count (observed runs, else `sched` = scheduled trips T0..T1;
+    night-line shapes with none drew chords across Rondo ONZ). The cell's main track = its BUSIEST shape; a further
+    track only when it runs >= extra_min samples (40 m) through the cell - turning arcs / corner clips of 1-3 samples,
+    offset 14 m and extended by a sample each way, stuck out as "teeth" at junctions (Esperanto). They still count
+    towards the cell's colour."""
     runs = obs.groupby("shape_id").size()
     ns["cell"], ns["runs"] = ckey, ns.shape_id.map(runs).fillna(0).to_numpy()
-    ii = np.flatnonzero(ns.cell.isin(good_drawn).to_numpy())             # rows of kept cells, in (shape, m) order
+    if sched is not None:                                   # weight = observed runs, else scheduled trips in the window
+        ns["runs"] = np.where(ns.runs > 0, ns.runs, ns.shape_id.map(sched).fillna(0) * 0.5)
+    ii = np.flatnonzero((ns.cell.isin(good_drawn) & (ns.runs > 0)).to_numpy())   # kept cells, shapes with buses
     cl, sh = ckey[ii], ns.shape_id.to_numpy()[ii]
     brk = np.r_[True, (np.diff(ii) > 1) | (cl[1:] != cl[:-1]) | (sh[1:] != sh[:-1])]
     rid = np.cumsum(brk) - 1
@@ -168,7 +174,7 @@ def cell_paths(ns, ckey, cells, obs, good_drawn, offset=OFFSET_M, dup_m=12):
                       "runs": ns.runs.to_numpy()[r0]})
     loops = int((R.groupby(["cell", "shape_id"]).size() > 1).sum())
     R = R.sort_values("n", ascending=False).drop_duplicates(["cell", "shape_id"])        # longest run per (cell, shape)
-    R = R.sort_values(["cell", "runs", "n"], ascending=[True, False, False])
+    R = R.sort_values(["cell", "runs", "n"], ascending=[True, False, False])         # busiest first
     X, Y, HD, SH = ns.x.to_numpy(), ns.y.to_numpy(), np.radians(ns.heading.to_numpy()), ns.shape_id.to_numpy()
     paths = [None] * len(cells)
     kpos = cells.k
@@ -176,7 +182,9 @@ def cell_paths(ns, ckey, cells, obs, good_drawn, offset=OFFSET_M, dup_m=12):
     for cell, g in R.groupby("cell", sort=False):
         kept_pts = []
         out = []
-        for i0, i1 in zip(g.i0.to_numpy(), g.i1.to_numpy()):
+        for j, (i0, i1) in enumerate(zip(g.i0.to_numpy(), g.i1.to_numpy())):
+            if j and i1 - i0 + 1 < extra_min:                    # short extra = corner clip / turning arc
+                continue
             probe = np.array([[X[i0], Y[i0]], [X[(i0 + i1) // 2], Y[(i0 + i1) // 2]], [X[i1], Y[i1]]])
             if kept_pts:
                 P_ = np.concatenate(kept_pts)
@@ -309,7 +317,7 @@ def prepare():
     DT = (W @ DT).astype(np.float32); gc.collect()
 
     # every kept cell is drawn; without a free-flow reference it simply stays in the default (no-data) colour
-    paths = cell_paths(ns, ckey, cells, obs, cells.index)
+    paths = cell_paths(ns, ckey, cells, obs, cells.index, sched=n_sh)
     SCH = sched_passages(ns, ckey, cells, mins)
     cs = pd.DataFrame({"cell": ckey, "street": ns.street.to_numpy()}).dropna()
     cells["street"] = (cs.groupby(["cell", "street"]).size().reset_index().sort_values(0)

@@ -310,6 +310,11 @@ Known gaps: one weekday only; northbound Al. Prymasa Tysiąclecia mid-section ru
   Ostroroga drawn along 106/136, 157 at Muranowska along 116). Now every distinct track of the cell's shapes is a
   polyline of its own (duplicates = start, middle and end within 12 m of a kept track are dropped): 40,964 tracks for
   38,752 cells; `idx` maps each polyline to its cell. Trunk lines 10 % thicker: `LW_K` 0.06 -> 0.066.
+  Then "teeth" at junctions (Esperanto): turning arcs / corner clips of 1-3 samples got their own offset stub, and
+  night-line shapes with no bus in the window drew chords (Rondo ONZ). Now only shapes with buses in the window count
+  (observed runs, else scheduled T0..T1), the main track = busiest shape, extras only when >= 40 m through the cell
+  (`extra_min` 4) and not within 12 m of a kept track (`dup_m`; 25 m changed nothing). Rondo ONZ keeps a chord: the
+  shapes of 106/174/178 really cross the roundabout 15-22 m from its centre. 39,908 tracks for 38,752 cells.
 - Clock in fixed character slots (`fixed_clock`, 9.12): right-aligned proportional digits changed width every minute and the
   hours jumped; now each character is centred in a cell as wide as the widest digit (tabular figures by hand).
 - Compare in one run: `--stills 8:00,17:00 --pals spotlight,spotlight-halo [--bgs none,parks,parks+bld]` ->
