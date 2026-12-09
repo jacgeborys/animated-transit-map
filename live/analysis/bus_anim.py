@@ -303,7 +303,7 @@ GREEN_LAYERS = ["forests", "parks", "grass", "meadow", "cemeteries", "allotments
 BG_MODE = os.environ.get("TA_BG", "parks+bld")      # none | parks | parks+bld
 GREEN_COL, BLD_COL = "#bac3b2", "#bebebb"
 if DARK:
-    GREEN_COL, BLD_COL = "#16261b", "#1e1f27"
+    GREEN_COL, BLD_COL = "#121c16", "#18191f"
 
 # palette variants (grey theme) to compare with --pals; "now" = the constants above
 _BRIGHT = dict(bg="#dfded9", water="#b4c7d4", rule="#cfcfca", green="#cdd8c3", bld="#d5d4cf", nodata="#c3c3be",
@@ -317,7 +317,7 @@ if not DARK:
     # stops placed so 80-100 % stays calm and red starts ~60 % (ramp position = (ratio - 0.2) / 0.8).
     # Background a shade darker than _BRIGHT so the palest free-flow lines don't dissolve; unserved roads GRADED
     # (motorway -> tertiary) and all a hair DARKER than the palest bus colour #f4e3c8, so no plain road outshines a bus line
-    _EMBER_DARK = dict(_BRIGHT, bg="#cfcec9", rule="#c0c0bb", green="#b3c2a6", bld="#bdbcb6", nodata="#b4b4af",
+    _EMBER_DARK = dict(_BRIGHT, bg="#cfcec9", rule="#c0c0bb", green="#c2cbb9", bld="#c9c8c3", nodata="#b4b4af",
                        water="#a9bdcb", roads={1: "#e4e2dc", 2: "#e4e2dc", 3: "#dfded8", 4: "#dbdad5", 5: "#d6d5d0"},
                        ramp=_EMBER, fill="#f2b8ad", line="#b0122c", closed="#8e8e89")
     PALETTES.update(
@@ -325,6 +325,16 @@ if not DARK:
         # tiny WHITE edge under the bus lines: lifts them off the background without the weight of a dark casing
         ember_dark_w1=dict(_EMBER_DARK, casing="#ffffff", casing_w=0.15),
         ember_dark_w2=dict(_EMBER_DARK, casing="#ffffff", casing_w=0.3))
+    # alternative ramps under test (same bg, white edge, same stop positions: calm 80-100 %, red from ~60 %);
+    # all lightness-monotonic stuck (dark) -> free (light)
+    _STOPS = (0.0, 0.2, 0.4, 0.58, 0.76, 1.0)
+    for _n, _cols in {"lava": ["#1a0a05", "#5c1a0b", "#b5301a", "#e8762b", "#f5b947", "#f8e6a0"],
+                      "rocket": ["#03051a", "#4c1d4b", "#a11a5b", "#e83f3f", "#f69c73", "#faebdd"],
+                      "plum": ["#1b0c3a", "#4b1663", "#9b1f6e", "#dd4d5f", "#f79a72", "#fbdcbc"],
+                      "inferno": ["#000004", "#420a68", "#932667", "#dd513a", "#fca50a", "#f7eeb0"]}.items():
+        _r = LinearSegmentedColormap.from_list(_n, list(zip(_STOPS, _cols)))
+        PALETTES[_n] = dict(_EMBER_DARK, ramp=_r, casing="#ffffff", casing_w=0.15,
+                            fill=matplotlib.colors.to_hex(_r(0.82)), line=matplotlib.colors.to_hex(_r(0.35)))
 # default: grey theme = ember on the darker background with a 0.15 pt white edge; dark theme keeps its glow ramp
 PAL = os.environ.get("TA_PAL", "now" if DARK else "ember_dark_w1")
 

@@ -290,7 +290,7 @@ palest bus colour #f4e3c8 (near-white roads outshone free-flowing bus streets). 
 the bus lines, `ember_dark_w1` / `_w2` (0.15 / 0.3 pt per side; `casing`, `casing_w`, LineCollection `lco`, zorder 2.95).
 Kept for reference: `now` (old grey look).
 **Adopted (8.12):** grey default = `ember_dark_w1` (0.15 pt white edge, also on the legend's width key), background
-default `parks+bld` for both themes; greens/buildings strengthened (grey #b3c2a6 / #bdbcb6, dark #16261b / #1e1f27). Dark theme keeps its own glow ramp (`now` palette in dark): the glow is its
+default `parks+bld` for both themes; greens/buildings toned back down 9.12 (grey #c2cbb9 / #c9c8c3, dark #121c16 / #18191f). Ramps under test 9.12 (same stops, white edge): `lava`, `rocket`, `plum`, `inferno` (all lightness-monotonic, checked under CVD simulation). Dark theme keeps its own glow ramp (`now` palette in dark): the glow is its
 "edge" - jams emit light - and a white rim on near-black would look like neon and fight it.
 (PowerShell: `$env:TA_MODE='bus'`). Needs `match_trips.py` + `network.py` in bus mode. ~1 min prep + ~8–10 min render
 per view → `_output/bus/anim/autobusy_korki_<view>.mp4` (git-ignored) and `still_<view>_HHMM.png`. Optional
