@@ -324,10 +324,14 @@ if not DARK:
     # halo: the dark theme's glow mechanism with each line's OWN colour pre-mixed into the background - free flow
     # (lighter than the background) glows, jams (darker) cast a soft shadow, mid values ~ background vanish.
     # Value = strength factor on the dark glow's alphas.
-    PALETTES.update({"spotlight": _SPOT, "spotlight-halo": dict(_SPOT, halo=1.0),
-                     "spotlight-halo-strong": dict(_SPOT, halo=1.6)})
-# default: grey theme = spotlight with halo; dark theme keeps its own glow ramp
-PAL = os.environ.get("TA_PAL", "now" if DARK else "spotlight-halo")
+    # The wide halo (dark glow's widths, colour mixed into the grey) looked dirty -> under test: a NARROW glow hugging
+    # the white edge (halo_layers = (alpha, width x line, + pt) outer / inner), light lines' glow pushed towards
+    # white (halo_white), jams' shadow faint (halo_shadow) or none
+    _GLOW = dict(_SPOT, halo=1.0, halo_white=0.75, halo_layers=((0.35, 1.0, 2.0), (0.7, 1.0, 1.1)))
+    PALETTES.update({"spotlight": _SPOT, "spotlight-glow": dict(_GLOW, halo_shadow=0.35),
+                     "spotlight-glow-only": dict(_GLOW, halo_shadow=0.0)})
+# default: grey theme = spotlight (0.2 pt white edge, no halo); dark theme keeps its own glow ramp
+PAL = os.environ.get("TA_PAL", "now" if DARK else "spotlight")
 
 
 def basemap_layers(fig, ax, bounds, want=("parks", "bld")):
@@ -684,10 +688,19 @@ def main():
             else:
                 show = np.flatnonzero((gs > 0.04) & ~cl & has)
                 show = show[np.argsort(-rs[show])]                          # glows first, shadows (jams) on top
-                layers, bmix, k = ((lcg_out, 0.14, 3.2, 2.0), (lcg, 0.32, 1.9, 1.2)), bgc, halo
+                layers = tuple((lc_, ) + tuple(v) for lc_, v in zip(
+                    (lcg_out, lcg), cur_pal.get("halo_layers", ((0.14, 3.2, 2.0), (0.32, 1.9, 1.2)))))
+                bmix, k = bgc, halo
             gcol = RAMP_STUCK(RATIO_NORM(np.clip(rs[show], 0.2, 1.0)))[:, :3]
+            sk = np.ones(len(show))                                         # per-line strength (glow vs shadow)
+            if not DARK and "halo_white" in cur_pal:
+                # glow of the LIGHT lines pushed towards white (mixing them with the grey bg looked dirty);
+                # shadows of dark lines: own colour, weaker (halo_shadow; 0 = glow only)
+                light = gcol @ np.array([0.2126, 0.7152, 0.0722]) > bgc @ np.array([0.2126, 0.7152, 0.0722])
+                gcol = np.where(light[:, None], gcol + (1 - gcol) * cur_pal["halo_white"], gcol)
+                sk = np.where(light, 1.0, cur_pal.get("halo_shadow", 0.0))
             for lcx, a, wmul, wadd in layers:
-                aa = np.clip(k * a * gs[show], 0, 1)[:, None]
+                aa = np.clip(k * a * gs[show] * sk, 0, 1)[:, None]
                 lcx.set_segments([segs[j] for j in show])
                 lcx.set_color(np.c_[bmix * (1 - aa) + gcol * aa, np.ones(len(show))])
                 lcx.set_linewidth(np.maximum(lw[show], 0.6) * wmul + wadd)  # halo scales with the line

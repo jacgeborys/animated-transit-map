@@ -274,16 +274,17 @@ Known gaps: one weekday only; northbound Al. Prymasa Tysiąclecia mid-section ru
   allotments + buildings from `D:\QGIS\osm_basemap\warsaw`, one shade off the background (grey #c2cbb9 / #c9c8c3,
   dark #121c16 / #18191f). Drawn ONCE into an image (`basemap_layers`; ~34k green + ~49k building polygons in the mid
   view would slow every frame) via a black-on-white mask -> alpha (a transparent canvas gave white edge halos on dark).
-- Palette `TA_PAL` (`PALETTES`, default `spotlight-halo`; `now` = the old grey look, kept for reference):
+- Palette `TA_PAL` (`PALETTES`, default `spotlight`; `now` = the old grey look, kept for reference):
   `spotlight` ramp - colour only where it hurts: free flow light warm #f1ebe6, slowdowns rose -> red -> near-black;
   lightness monotonic (checked under deutan/protan/tritan simulation and greyscale); stops keep 80-100 % calm and
   start red at ~60 %. Background #cfcec9; unserved OSM roads graded (#e4e2dc motorway ... #d6d5d0 tertiary), all a hair
   darker than the palest bus colour; closures mid-grey #8e8e89; 0.2 pt WHITE edge under every bus line (`casing`,
   `casing_w`, LineCollection `lco`, also on the legend's width key).
-- **Halo** (`halo` factor, `spotlight-halo` 1.0, `spotlight-halo-strong` 1.6): the dark theme's glow mechanism with
-  each line's OWN colour pre-mixed into the background, same alphas/widths as the dark glow -> free flow (lighter than
-  the background) glows, jams (darker) cast a soft shadow, mid values ~ background vanish. Glows drawn first, shadows on
-  top.
+- **Halo** (optional, under test): the dark theme's glow mechanism with each line's own colour -> free flow (lighter
+  than the background) glows, jams (darker) cast a shadow. With the dark glow's wide widths and the colour mixed into
+  the grey it looked DIRTY (dropped). Now `spotlight-glow` / `spotlight-glow-only`: NARROW (`halo_layers` = (alpha,
+  width x line, + pt) outer/inner, ~0.8 / 0.35 pt beyond the white edge), light lines' glow pushed towards white
+  (`halo_white` 0.75), jams' shadow faint (`halo_shadow` 0.35) or none (0). Glows drawn first, shadows on top.
 - Thinnest lines thicker: `LW_0` 0.25 -> 0.45 pt, no-data 0.3 -> 0.45.
 - Compare in one run: `--stills 8:00,17:00 --pals spotlight,spotlight-halo [--bgs none,parks,parks+bld]` ->
   `still_<view>[_dark]_<palette>[_bg-<variant>]_HHMM.png` (`apply_palette` recolours everything and clears the previous
