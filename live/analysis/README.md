@@ -305,6 +305,11 @@ Known gaps: one weekday only; northbound Al. Prymasa Tysiąclecia mid-section ru
   are greyed by the closure detection. `ta_common.gtfs_dir()` picks the newest feed whose calendar_dates covers
   DATE: 9.12 with the 24.11 feed had stale brigades (line 180: 15 of 68 trips matched; fresh feed: 68/68, 91 % of
   fixes). Download a fresh feed (`core/gtfs_downloader.py`) for every new day.
+- **Every track drawn (9.12):** `cell_paths` drew a cell along ONE shape (the busiest); where that shape only clipped
+  the 80 m square's corner while a quieter line ran straight through it, the quieter line had a gap (103 at
+  Ostroroga drawn along 106/136, 157 at Muranowska along 116). Now every distinct track of the cell's shapes is a
+  polyline of its own (duplicates = start, middle and end within 12 m of a kept track are dropped): 40,964 tracks for
+  38,752 cells; `idx` maps each polyline to its cell. Trunk lines 10 % thicker: `LW_K` 0.06 -> 0.066.
 - Clock in fixed character slots (`fixed_clock`, 9.12): right-aligned proportional digits changed width every minute and the
   hours jumped; now each character is centred in a cell as wide as the widest digit (tabular figures by hand).
 - Compare in one run: `--stills 8:00,17:00 --pals spotlight,spotlight-halo [--bgs none,parks,parks+bld]` ->

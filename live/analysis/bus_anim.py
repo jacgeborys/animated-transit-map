@@ -64,7 +64,7 @@ RATIO_NORM = Normalize(0.2, 1.0)
 RAMP_STUCK = LinearSegmentedColormap.from_list("stuck", ["#2a0b4f", "#5b1a8e", "#a1258f", "#e0435e", "#f7883a", "#fde36a"])
 # line width (points) = LW_0 + LW_K * buses^LW_P (capped at LW_CAP): exponent > 0.5 -> few buses = hairline,
 # busy trunks swell
-LW_0, LW_K, LW_P, LW_CAP = 0.45, 0.06, 1.0, 300      # buses per HOUR; proportional (trunks ~15-20 % wider than ^0.9)
+LW_0, LW_K, LW_P, LW_CAP = 0.45, 0.066, 1.0, 300      # buses per HOUR; proportional (trunks ~15-20 % wider than ^0.9)
 MEM_SHARE = float(os.environ.get("TA_MEM_SHARE", 0.4))              # chunks / blocks are sized to this share of the RAM free at that moment
 NODATA = "#b9b9b5"
 # frame colours (grey background)
@@ -149,27 +149,50 @@ def pool_matrix(ckey, sh_codes, cells):
     return (W + sparse.identity(nc, format="csr")).astype(np.float32)
 
 
-def cell_paths(ns, ckey, cells, obs, good_drawn, offset=OFFSET_M):
-    """Geometry: each cell along its busiest shape's samples (+-1 sample so neighbouring cells join), offset right."""
+def cell_paths(ns, ckey, cells, obs, good_drawn, offset=OFFSET_M, dup_m=12):
+    """Geometry: each cell drawn along EVERY distinct track of the shapes through it (+-1 sample so neighbouring cells
+    join), offset right. Returns per cell a list of polylines (or None).
+    One shape per cell (the busiest) left gaps where that shape only clipped the 80 m square's corner while a quieter
+    line ran straight through it (9.12: line 103 at Ostroroga drawn along 106/136, 157 at Muranowska along 116).
+    Per (cell, shape) the longest contiguous run of samples (a loop can pass a cell twice); a run is a duplicate - and
+    dropped - when its start, middle and end all lie within dup_m of a track already kept in that cell (another line on
+    the same street). Busiest shapes first, so a shared street is drawn from the best-observed one."""
     runs = obs.groupby("shape_id").size()
-    ns["cell"], ns["runs"] = ckey, ns.shape_id.map(runs).to_numpy()
-    sel = ns[ns.cell.isin(good_drawn)]
-    best = sel.sort_values("runs", ascending=False).drop_duplicates("cell").set_index("cell").shape_id
-    sel = sel[sel.shape_id.to_numpy() == best.reindex(sel.cell).to_numpy()]
+    ns["cell"], ns["runs"] = ckey, ns.shape_id.map(runs).fillna(0).to_numpy()
+    ii = np.flatnonzero(ns.cell.isin(good_drawn).to_numpy())             # rows of kept cells, in (shape, m) order
+    cl, sh = ckey[ii], ns.shape_id.to_numpy()[ii]
+    brk = np.r_[True, (np.diff(ii) > 1) | (cl[1:] != cl[:-1]) | (sh[1:] != sh[:-1])]
+    rid = np.cumsum(brk) - 1
+    r0 = ii[brk]; r1 = ii[np.r_[np.flatnonzero(brk)[1:] - 1, len(ii) - 1]]
+    R = pd.DataFrame({"cell": cl[brk], "shape_id": sh[brk], "i0": r0, "i1": r1, "n": r1 - r0 + 1,
+                      "runs": ns.runs.to_numpy()[r0]})
+    loops = int((R.groupby(["cell", "shape_id"]).size() > 1).sum())
+    R = R.sort_values("n", ascending=False).drop_duplicates(["cell", "shape_id"])        # longest run per (cell, shape)
+    R = R.sort_values(["cell", "runs", "n"], ascending=[True, False, False])
+    X, Y, HD, SH = ns.x.to_numpy(), ns.y.to_numpy(), np.radians(ns.heading.to_numpy()), ns.shape_id.to_numpy()
     paths = [None] * len(cells)
-    long_before = 0
-    for (cell, sid), g in sel.groupby(["cell", "shape_id"]):
-        # a route can pass the same cell twice (suburban loop coming back along the same road): use only the longest
-        # contiguous run of its samples, or everything between the two visits gets drawn as this one cell (Zamienie)
-        ix = g.index.to_numpy()
-        rr = np.split(ix, np.flatnonzero(np.diff(ix) > 1) + 1)
-        long_before += len(rr) > 1
-        r = max(rr, key=len)
-        p = ns.loc[max(r[0] - 1, 0): r[-1] + 1]
-        p = p[p.shape_id == sid]
-        hh = np.radians(p.heading.to_numpy())
-        paths[cells.k[cell]] = np.column_stack([p.x.to_numpy() + np.cos(hh) * offset, p.y.to_numpy() - np.sin(hh) * offset])
-    print(f"cells visited twice by their route (loop): {long_before:,} -> drawn as the longest run only")
+    kpos = cells.k
+    n_tracks = 0
+    for cell, g in R.groupby("cell", sort=False):
+        kept_pts = []
+        out = []
+        for i0, i1 in zip(g.i0.to_numpy(), g.i1.to_numpy()):
+            probe = np.array([[X[i0], Y[i0]], [X[(i0 + i1) // 2], Y[(i0 + i1) // 2]], [X[i1], Y[i1]]])
+            if kept_pts:
+                P_ = np.concatenate(kept_pts)
+                d = np.sqrt(((probe[:, None, :] - P_[None, :, :]) ** 2).sum(-1)).min(1)
+                if (d <= dup_m).all():
+                    continue
+            a_, b_ = max(i0 - 1, 0), i1 + 1
+            sl = np.arange(a_, min(b_, len(X) - 1) + 1)
+            sl = sl[SH[sl] == SH[i0]]
+            kept_pts.append(np.column_stack([X[sl], Y[sl]]))
+            hh = HD[sl]
+            out.append(np.column_stack([X[sl] + np.cos(hh) * offset, Y[sl] - np.sin(hh) * offset]))
+        paths[kpos[cell]] = out
+        n_tracks += len(out)
+    print(f"cells drawn: {sum(p is not None for p in paths):,}, tracks: {n_tracks:,}; "
+          f"(cell, shape) pairs visiting a cell twice (loop): {loops:,} -> longest run only")
     return paths
 
 
@@ -562,8 +585,14 @@ def main():
     assert C.MODE == "bus", "run with TA_MODE=bus (trams: tram_anim.py)"
 
     cells, mins, DM, DT, NB, EX, paths, RP, SCH, W = prepare()
-    keep = np.array([p is not None and len(p) >= 2 for p in paths])
-    print(f"{len(cells):,} cells, {keep.sum():,} with a path; frames every {STEP_MIN} min")
+    # one polyline per distinct track; idx = its cell (a cell can have several tracks, all coloured alike)
+    segs, idx = [], []
+    for k_, pl in enumerate(paths):
+        for q in pl or []:
+            if len(q) >= 2:
+                segs.append(q); idx.append(k_)
+    idx = np.asarray(idx, np.int64)
+    print(f"{len(cells):,} cells, {len(np.unique(idx)):,} with a path ({len(segs):,} tracks); frames every {STEP_MIN} min")
     D = json.loads((C.OUT / f"corridors_{C.DATE}.json").read_text(encoding="utf-8"))
 
     # network-wide: buses 'standing' in traffic = excess s vs free flow per minute / 60
@@ -579,7 +608,7 @@ def main():
         cx, cy, half, lw_scale = VIEWS[a.view]
         bounds = (cx - half, cy - half * AX_RATIO, cx + half, cy + half * AX_RATIO)
     else:
-        allp = np.concatenate([p for p, k in zip(paths, keep) if k])
+        allp = np.concatenate(segs)
         x0, x1 = np.percentile(allp[:, 0], [2, 98]); y0, y1 = np.percentile(allp[:, 1], [2, 98])
         w = max(x1 - x0, (y1 - y0) / AX_RATIO)
         bounds = ((x0 + x1) / 2 - w / 2, (y0 + y1) / 2 - w * AX_RATIO / 2, (x0 + x1) / 2 + w / 2, (y0 + y1) / 2 + w * AX_RATIO / 2)
@@ -618,8 +647,6 @@ def main():
         water.plot(ax=ax, color=A_WATER, linewidth=0, zorder=1)
     wcolls = ax.collections[n0:]
     roads = draw_roads(ax, bounds)
-    segs = [p for p, k in zip(paths, keep) if k]
-    idx = np.flatnonzero(keep)
     lcg_out = LineCollection([], capstyle="round", zorder=2.8)            # dark theme: wide faint bloom ...
     lcg = LineCollection([], capstyle="round", zorder=2.9)                # ... and inner glow, under the lines
     ax.add_collection(lcg_out); ax.add_collection(lcg)
