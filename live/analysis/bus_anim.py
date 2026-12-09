@@ -323,7 +323,7 @@ if not DARK:
     PALETTES.update(
         ember_dark=_EMBER_DARK,
         # tiny WHITE edge under the bus lines: lifts them off the background without the weight of a dark casing
-        ember_dark_w1=dict(_EMBER_DARK, casing="#ffffff", casing_w=0.15),
+        ember_dark_w1=dict(_EMBER_DARK, casing="#ffffff", casing_w=0.2),
         ember_dark_w2=dict(_EMBER_DARK, casing="#ffffff", casing_w=0.3))
     # alternative ramps under test (same bg, white edge, same stop positions: calm 80-100 %, red from ~60 %);
     # all lightness-monotonic stuck (dark) -> free (light)
@@ -331,11 +331,15 @@ if not DARK:
     for _n, _cols in {"lava": ["#1a0a05", "#5c1a0b", "#b5301a", "#e8762b", "#f5b947", "#f8e6a0"],
                       "rocket": ["#03051a", "#4c1d4b", "#a11a5b", "#e83f3f", "#f69c73", "#faebdd"],
                       "plum": ["#1b0c3a", "#4b1663", "#9b1f6e", "#dd4d5f", "#f79a72", "#fbdcbc"],
-                      "inferno": ["#000004", "#420a68", "#932667", "#dd513a", "#fca50a", "#f7eeb0"]}.items():
+                      "inferno": ["#000004", "#420a68", "#932667", "#dd513a", "#fca50a", "#f7eeb0"],
+                      # colour only where it hurts: neutral near-white free flow, rose -> red -> near-black jams
+                      "spotlight": ["#1e0508", "#6b0f1a", "#c3242c", "#e57a6a", "#eadbd5", "#f6f5f2"],
+                      # cool and calm: pale ice -> steel blue -> navy -> near-black
+                      "ice": ["#0b1026", "#1f2f66", "#2f5fa0", "#5d97c4", "#a7cbe0", "#e8f1f5"]}.items():
         _r = LinearSegmentedColormap.from_list(_n, list(zip(_STOPS, _cols)))
-        PALETTES[_n] = dict(_EMBER_DARK, ramp=_r, casing="#ffffff", casing_w=0.15,
+        PALETTES[_n] = dict(_EMBER_DARK, ramp=_r, casing="#ffffff", casing_w=0.2,
                             fill=matplotlib.colors.to_hex(_r(0.82)), line=matplotlib.colors.to_hex(_r(0.35)))
-# default: grey theme = ember on the darker background with a 0.15 pt white edge; dark theme keeps its glow ramp
+# default: grey theme = ember on the darker background with a 0.2 pt white edge; dark theme keeps its glow ramp
 PAL = os.environ.get("TA_PAL", "now" if DARK else "ember_dark_w1")
 
 
