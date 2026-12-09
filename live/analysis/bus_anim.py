@@ -305,53 +305,29 @@ GREEN_COL, BLD_COL = "#bac3b2", "#bebebb"
 if DARK:
     GREEN_COL, BLD_COL = "#121c16", "#18191f"
 
-# palette variants (grey theme) to compare with --pals; "now" = the constants above
-_BRIGHT = dict(bg="#dfded9", water="#b4c7d4", rule="#cfcfca", green="#cdd8c3", bld="#d5d4cf", nodata="#c3c3be",
-               roads={1: "#fbfbf9", 2: "#fbfbf9", 3: "#f6f6f3", 4: "#f1f1ee", 5: "#ebebe7"})
-_EMBER = LinearSegmentedColormap.from_list("ember", [
-    (0.0, "#2d0010"), (0.2, "#7a0b26"), (0.4, "#c81d32"), (0.58, "#ee6a3c"), (0.76, "#f9b46a"), (1.0, "#f4e3c8")])
+# grey theme palettes; "now" = the old grey look (constants above), kept for reference
 PALETTES = {"now": dict(bg=A_BG, water=A_WATER, rule=A_RULE, green=GREEN_COL, bld=BLD_COL, nodata=NODATA,
                         roads={h: c for h, (_, c) in ROAD_STYLE.items()}, ramp=RAMP_STUCK, fill=K_FILL, line=K_LINE)}
 if not DARK:
-    # ember: one warm family, lightness rising monotonically stuck -> free (reads in greyscale / any colour vision);
-    # stops placed so 80-100 % stays calm and red starts ~60 % (ramp position = (ratio - 0.2) / 0.8).
-    # Background a shade darker than _BRIGHT so the palest free-flow lines don't dissolve; unserved roads GRADED
-    # (motorway -> tertiary) and all a hair DARKER than the palest bus colour #f4e3c8, so no plain road outshines a bus line
-    _EMBER_DARK = dict(_BRIGHT, bg="#cfcec9", rule="#c0c0bb", green="#c2cbb9", bld="#c9c8c3", nodata="#b4b4af",
-                       water="#a9bdcb", roads={1: "#e4e2dc", 2: "#e4e2dc", 3: "#dfded8", 4: "#dbdad5", 5: "#d6d5d0"},
-                       ramp=_EMBER, fill="#f2b8ad", line="#b0122c", closed="#8e8e89")
-    PALETTES.update(
-        ember_dark=_EMBER_DARK,
-        # tiny WHITE edge under the bus lines: lifts them off the background without the weight of a dark casing
-        ember_dark_w1=dict(_EMBER_DARK, casing="#ffffff", casing_w=0.2),
-        ember_dark_w2=dict(_EMBER_DARK, casing="#ffffff", casing_w=0.3))
-    # alternative ramps under test (same bg, white edge, same stop positions: calm 80-100 %, red from ~60 %);
-    # all lightness-monotonic stuck (dark) -> free (light)
+    # spotlight (chosen 9.12 after ember / lava / rocket / plum / inferno / ice, see README): colour only where it
+    # hurts - free flow a light warm neutral, slowdowns rose -> red -> near-black. Lightness monotonic (any colour
+    # vision, greyscale). Stops: calm 80-100 %, red from ~60 % (ramp position = (ratio - 0.2) / 0.8).
+    # Background #cfcec9 so the palest lines don't dissolve; unserved roads GRADED (motorway -> tertiary), all a hair
+    # darker than the palest bus colour, so no plain road outshines a bus line; 0.2 pt WHITE edge under the bus lines
+    # (a dark casing made every line a heavy tube).
     _STOPS = (0.0, 0.2, 0.4, 0.58, 0.76, 1.0)
-    for _n, _cols in {"lava": ["#1a0a05", "#5c1a0b", "#b5301a", "#e8762b", "#f5b947", "#f8e6a0"],
-                      "rocket": ["#03051a", "#4c1d4b", "#a11a5b", "#e83f3f", "#f69c73", "#faebdd"],
-                      "plum": ["#1b0c3a", "#4b1663", "#9b1f6e", "#dd4d5f", "#f79a72", "#fbdcbc"],
-                      "inferno": ["#000004", "#420a68", "#932667", "#dd513a", "#fca50a", "#f7eeb0"],
-                      # colour only where it hurts: neutral near-white free flow, rose -> red -> near-black jams
-                      "spotlight": ["#1e0508", "#6b0f1a", "#c3242c", "#e57a6a", "#eadbd5", "#f6f5f2"],
-                      # cool and calm: pale ice -> steel blue -> navy -> near-black
-                      "ice": ["#0b1026", "#1f2f66", "#2f5fa0", "#5d97c4", "#a7cbe0", "#e8f1f5"]}.items():
-        _r = LinearSegmentedColormap.from_list(_n, list(zip(_STOPS, _cols)))
-        PALETTES[_n] = dict(_EMBER_DARK, ramp=_r, casing="#ffffff", casing_w=0.2,
-                            fill=matplotlib.colors.to_hex(_r(0.82)), line=matplotlib.colors.to_hex(_r(0.35)))
-    # idea 1 "haze" (soft red blur around jams, light-theme version of the dark glow) and idea 3 "fade" (quiet
-    # streets recede into the background by bus volume), on rocket and on spotlight2 (free flow light warm grey
-    # instead of near-white - read as white roads - and stronger reds)
-    _r = LinearSegmentedColormap.from_list("spotlight2", list(zip(_STOPS, [
-        "#1e0508", "#7a0f1d", "#d0262c", "#ec7462", "#ecd6cc", "#f1ebe6"])))
-    PALETTES["spotlight2"] = dict(PALETTES["spotlight"], ramp=_r)
-    for _b in ("rocket", "spotlight2"):
-        PALETTES[f"{_b}_haze"] = dict(PALETTES[_b], haze="#e0302f")
-        PALETTES[f"{_b}_fade"] = dict(PALETTES[_b], fade=True)
-        PALETTES[f"{_b}_haze_fade"] = dict(PALETTES[_b], haze="#e0302f", fade=True)
-FADE_FULL_NB, FADE_MIN = 40, 0.3      # fade: full strength from 40 buses/h, quietest streets keep 30 % of their colour
-# default: grey theme = ember on the darker background with a 0.2 pt white edge; dark theme keeps its glow ramp
-PAL = os.environ.get("TA_PAL", "now" if DARK else "ember_dark_w1")
+    _SPOT = dict(bg="#cfcec9", rule="#c0c0bb", green="#c2cbb9", bld="#c9c8c3", nodata="#b4b4af", water="#a9bdcb",
+                 roads={1: "#e4e2dc", 2: "#e4e2dc", 3: "#dfded8", 4: "#dbdad5", 5: "#d6d5d0"}, closed="#8e8e89",
+                 ramp=LinearSegmentedColormap.from_list("spotlight", list(zip(_STOPS, [
+                     "#1e0508", "#7a0f1d", "#d0262c", "#ec7462", "#ecd6cc", "#f1ebe6"]))),
+                 fill="#f2b8ad", line="#b0122c", casing="#ffffff", casing_w=0.2)
+    # halo: the dark theme's glow mechanism with each line's OWN colour pre-mixed into the background - free flow
+    # (lighter than the background) glows, jams (darker) cast a soft shadow, mid values ~ background vanish.
+    # Value = strength factor on the dark glow's alphas.
+    PALETTES.update({"spotlight": _SPOT, "spotlight-halo": dict(_SPOT, halo=1.0),
+                     "spotlight-halo-strong": dict(_SPOT, halo=1.6)})
+# default: grey theme = spotlight with halo; dark theme keeps its own glow ramp
+PAL = os.environ.get("TA_PAL", "now" if DARK else "spotlight-halo")
 
 
 def basemap_layers(fig, ax, bounds, want=("parks", "bld")):
@@ -645,7 +621,7 @@ def main():
         """Recolour every static element + the ramp used by draw() (one run -> several palette stills)."""
         global RAMP_STUCK
         p = PALETTES[name]
-        cur_pal.clear()                                          # no leftovers (haze, fade, casing) from the previous palette
+        cur_pal.clear()                                          # no leftovers (halo, casing) from the previous palette
         cur_pal.update(p, nodata_rgba=np.array(matplotlib.colors.to_rgba(p["nodata"])))
         RAMP_STUCK = p["ramp"]
         fig.set_facecolor(p["bg"]); ax.set_facecolor(p["bg"]); sx.set_facecolor(p["bg"])
@@ -674,11 +650,6 @@ def main():
         col = np.where(has[:, None], RAMP_STUCK(RATIO_NORM(np.clip(np.nan_to_num(ratio, nan=1), 0.2, 1.0))), nodata)
         lw = np.where(cl, 0.0, np.where(has, width(nb) * lw_scale, 0.45 * lw_scale))
         bgc = np.array(matplotlib.colors.to_rgb(cur_pal["bg"]))
-        fa = None
-        if cur_pal.get("fade"):
-            # quiet streets recede: colour pre-mixed with the background by bus volume (trunks full strength)
-            fa = np.clip(np.sqrt(nb / FADE_FULL_NB), FADE_MIN, 1.0)[:, None]
-            col = col.copy(); col[:, :3] = bgc * (1 - fa) + col[:, :3] * fa
         lcc.set_segments([segs[j] for j in np.flatnonzero(cl)])
         # grey first, then thick before thin (busy trunks under the side streets), stuck last on top
         order = np.lexsort((-np.nan_to_num(ratio, nan=2), has))
@@ -686,38 +657,37 @@ def main():
         cw = cur_pal.get("casing_w", 0)
         if cw:
             lo = lw[order]
-            lco.set_segments([segs[j] for j in order])
-            ec = np.array(matplotlib.colors.to_rgb(cur_pal["casing"]))
-            lco.set_color(ec if fa is None else bgc * (1 - fa[order]) + ec * fa[order])   # edge fades with its line
+            lco.set_segments([segs[j] for j in order]); lco.set_color(cur_pal["casing"])
             lco.set_linewidth(np.where(lo > 0, lo + 2 * cw * lw_scale, 0))
         else:
             lco.set_segments([])
-        haze = cur_pal.get("haze")
-        if not DARK and not haze:
+        halo = cur_pal.get("halo", 0)
+        if not DARK and not halo:
             lcg_out.set_segments([]); lcg.set_segments([])
-        if DARK or haze:
-            # continuous glow: strength rises smoothly as speed drops (no threshold), strength AND colour are averaged
-            # along the route (2 passes over the pooled neighbours, ~ +-240 m), drawn OPAQUE as colour pre-mixed with
-            # the background so overlapping halos of neighbouring cells don't stack into beads
+        if DARK or halo:
+            # continuous glow: strength AND colour are averaged along the route (2 passes over the pooled neighbours,
+            # ~ +-240 m), drawn OPAQUE as colour pre-mixed with the background so overlapping halos of neighbouring
+            # cells don't stack into beads
             rf = np.nan_to_num(R[:, i].astype(np.float32), nan=1.0)
             rf[CL[:, i]] = 1.0
-            g = np.clip((GLOW_FROM - rf) / (GLOW_FROM - 0.25), 0, 1)
+            # dark: strength rises smoothly as speed drops; light halo: every line (its colour decides glow vs shadow)
+            g = np.clip((GLOW_FROM - rf) / (GLOW_FROM - 0.25), 0, 1) if DARK else np.ones_like(rf)
             rs, gs = rf, g
             for _ in range(2):
                 rs, gs = Wn @ rs, Wn @ gs
             gs, rs = gs[idx], rs[idx]
             gs = gs * np.clip(np.sqrt(nb / 40), 0.5, 1.0)                  # quiet side streets glow less than trunks
-            show = np.flatnonzero((gs > 0.04) & ~cl)
-            show = show[np.argsort(gs[show])]                               # strongest glow drawn last
             if DARK:
-                gcol = RAMP_STUCK(RATIO_NORM(np.clip(rs[show], 0.2, 1.0)))[:, :3]
-                layers, bmix = ((lcg_out, 0.14, 3.2, 2.0), (lcg, 0.32, 1.9, 1.2)), bg_rgb
+                show = np.flatnonzero((gs > 0.04) & ~cl)
+                show = show[np.argsort(gs[show])]                           # strongest glow drawn last
+                layers, bmix, k = ((lcg_out, 0.14, 3.2, 2.0), (lcg, 0.32, 1.9, 1.2)), bg_rgb, 1.0
             else:
-                # light theme "heat haze": ONE warm red (a near-black jam colour would make a grey smudge), fainter
-                gcol = np.tile(matplotlib.colors.to_rgb(haze), (len(show), 1))
-                layers, bmix = ((lcg_out, 0.30, 4.0, 3.0), (lcg, 0.50, 2.2, 1.8)), bgc
+                show = np.flatnonzero((gs > 0.04) & ~cl & has)
+                show = show[np.argsort(-rs[show])]                          # glows first, shadows (jams) on top
+                layers, bmix, k = ((lcg_out, 0.14, 3.2, 2.0), (lcg, 0.32, 1.9, 1.2)), bgc, halo
+            gcol = RAMP_STUCK(RATIO_NORM(np.clip(rs[show], 0.2, 1.0)))[:, :3]
             for lcx, a, wmul, wadd in layers:
-                aa = (a * gs[show])[:, None]
+                aa = np.clip(k * a * gs[show], 0, 1)[:, None]
                 lcx.set_segments([segs[j] for j in show])
                 lcx.set_color(np.c_[bmix * (1 - aa) + gcol * aa, np.ones(len(show))])
                 lcx.set_linewidth(np.maximum(lw[show], 0.6) * wmul + wadd)  # halo scales with the line
@@ -737,7 +707,7 @@ def main():
                 draw(i)
                 for b in bgs:
                     set_bg(bgl, b)
-                    btag = (f"_pal-{pn}" if a.pals else "") + (f"_bg-{b.replace('+', '-')}" if a.bgs else "")
+                    btag = (f"_{pn}" if a.pals else "") + (f"_bg-{b.replace('+', '-')}" if a.bgs else "")
                     f = outdir / f"still_{a.view}{SUFFIX}{btag}_{h:02d}{mm:02d}.png"
                     fig.savefig(f, dpi=135, facecolor=cur_pal["bg"]); print("  ", f.name)
         return

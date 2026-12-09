@@ -269,29 +269,32 @@ Known gaps: one weekday only; northbound Al. Prymasa Tysiąclecia mid-section ru
 ## Part 6 — congestion animation (`bus_anim.py`) and how to do the same for trams
 
 **Run (buses):** `TA_MODE=bus [TA_THEME=dark] py -3.11 bus_anim.py --view centre|mid|city [--stills 8:00,12:30]` (dark = near-black, jams glow, files `*_dark`; the version posted by MJN) (mid = centre extended north to Most Grota, 12.9 x 10.1 km)
-**Background (8.12):** `TA_BG=none|parks|parks+bld` (default `parks`) adds a delicate landscape from
-`D:\QGIS\osm_basemap\warsaw` (forests, parks, grass, meadow, cemeteries, allotments; buildings optional), one shade off
-the background. It is drawn ONCE into an image (`basemap_layers`; ~34k green + ~49k building polygons in the mid view
-would slow every frame) via a black-on-white mask -> alpha (a transparent canvas gave white edge halos on dark).
-Compare variants in one run: `--stills 8:00 --bgs none,parks,parks+bld` -> `still_<view>[_dark]_bg-<variant>_0800.png`.
-Thinnest lines thicker: `LW_0` 0.25 -> 0.45 pt, no-data 0.3 -> 0.45.
-**Palettes (8.12, grey theme, under evaluation):** `TA_PAL=now|bright|hot|hotgreen` (`PALETTES`); compare in one run
-with `--pals now,bright,hot,hotgreen` (`apply_palette` recolours bg, water, roads, greens, ramp, strip). `bright` =
-lighter bg #dfded9 + near-white roads; `hot` = bright + ramp burgundy -> red -> orange -> amber -> calm slate (free flow
-recedes, jams pop); `hotgreen` = same ending in green (muddy beige blend at 85-95 %). Amber -> slate passes through grey
-mud and free flow ends DARKER than 85 % (greyscale check) -> "dirty". `ember` = one warm family burgundy -> red ->
-orange -> pale sand, lightness monotonic (safe under deutan/protan/tritan simulation and in greyscale), stops placed so
-80-100 % stays calm and red starts ~60 %; `hot2` = same but ending in light neutral -> pale blue (blue specks look
-noisy). Bright palettes use a mid-grey closure colour (`closed`), the pale #ecece8 vanished on the bright background.
-Its palest (free-flow) end blended into the bright background -> chosen: `ember_dark` (bg #cfcec9, no casing). A dark
-casing (#5e5e5a 0.35 pt / #77776f 0.25 pt) made every line a heavy "tube" - removed, as were `bright`, `hot`,
-`hotgreen`, `hot2`. Unserved OSM roads are graded (#e4e2dc motorway ... #d6d5d0 tertiary), all a hair darker than the
-palest bus colour #f4e3c8 (near-white roads outshone free-flowing bus streets). Being tried: a tiny WHITE edge under
-the bus lines, `ember_dark_w1` / `_w2` (0.15 / 0.3 pt per side; `casing`, `casing_w`, LineCollection `lco`, zorder 2.95).
-Kept for reference: `now` (old grey look).
-**Adopted (8.12):** grey default = `ember_dark_w1` (0.15 pt white edge, also on the legend's width key), background
-default `parks+bld` for both themes; greens/buildings toned back down 9.12 (grey #c2cbb9 / #c9c8c3, dark #121c16 / #18191f). Ramps under test 9.12 (same stops, white edge now 0.2 pt): `lava`, `rocket`, `plum`, `inferno`, `spotlight` (neutral near-white free flow, colour only in slowdowns), `ice` (pale ice -> navy); `spotlight2` (free flow light warm #f1ebe6, stronger reds); `<base>_haze` (soft red blur around jams, light version of the dark glow, `haze` colour) and `<base>_fade` (colour pre-mixed with the background by bus volume, `FADE_FULL_NB` 40 /h, `FADE_MIN` 0.3) on rocket and spotlight2. `apply_palette` clears `cur_pal` first (haze/fade leaked into the next palette) (all lightness-monotonic, checked under CVD simulation). Dark theme keeps its own glow ramp (`now` palette in dark): the glow is its
-"edge" - jams emit light - and a white rim on near-black would look like neon and fight it.
+**Look of the grey theme (8.-9.12.2026, current):**
+- Background `TA_BG=none|parks|parks+bld` (default `parks+bld`, both themes): forests, parks, grass, meadow, cemeteries,
+  allotments + buildings from `D:\QGIS\osm_basemap\warsaw`, one shade off the background (grey #c2cbb9 / #c9c8c3,
+  dark #121c16 / #18191f). Drawn ONCE into an image (`basemap_layers`; ~34k green + ~49k building polygons in the mid
+  view would slow every frame) via a black-on-white mask -> alpha (a transparent canvas gave white edge halos on dark).
+- Palette `TA_PAL` (`PALETTES`, default `spotlight-halo`; `now` = the old grey look, kept for reference):
+  `spotlight` ramp - colour only where it hurts: free flow light warm #f1ebe6, slowdowns rose -> red -> near-black;
+  lightness monotonic (checked under deutan/protan/tritan simulation and greyscale); stops keep 80-100 % calm and
+  start red at ~60 %. Background #cfcec9; unserved OSM roads graded (#e4e2dc motorway ... #d6d5d0 tertiary), all a hair
+  darker than the palest bus colour; closures mid-grey #8e8e89; 0.2 pt WHITE edge under every bus line (`casing`,
+  `casing_w`, LineCollection `lco`, also on the legend's width key).
+- **Halo** (`halo` factor, `spotlight-halo` 1.0, `spotlight-halo-strong` 1.6): the dark theme's glow mechanism with
+  each line's OWN colour pre-mixed into the background, same alphas/widths as the dark glow -> free flow (lighter than
+  the background) glows, jams (darker) cast a soft shadow, mid values ~ background vanish. Glows drawn first, shadows on
+  top.
+- Thinnest lines thicker: `LW_0` 0.25 -> 0.45 pt, no-data 0.3 -> 0.45.
+- Compare in one run: `--stills 8:00,17:00 --pals spotlight,spotlight-halo [--bgs none,parks,parks+bld]` ->
+  `still_<view>[_dark]_<palette>[_bg-<variant>]_HHMM.png` (`apply_palette` recolours everything and clears the previous
+  palette's settings first).
+- Tried and dropped (8.-9.12): old violet -> yellow ramp (pale yellow free flow = brightest thing on the map, eye goes
+  to empty streets); `hot` amber -> slate (grey mud at 85-95 %, free flow darker than 85 %); `ember` burgundy -> sand
+  (good, but less sharp); `lava`, `rocket`, `plum`, `inferno`, `ice`; a DARK casing (every line a heavy "tube"); a red
+  "heat haze" around jams and fading quiet streets by bus volume (a jam on a quiet street faded too); brighter bg #dfded9
+  (pale lines dissolved).
+- Dark theme (`TA_THEME=dark`) keeps its own glow ramp (`now` palette): the glow is its "edge" - jams emit light - and a
+  white rim on near-black would look like neon and fight it.
 (PowerShell: `$env:TA_MODE='bus'`). Needs `match_trips.py` + `network.py` in bus mode. ~1 min prep + ~8–10 min render
 per view → `_output/bus/anim/autobusy_korki_<view>.mp4` (git-ignored) and `still_<view>_HHMM.png`. Optional
 `TA_MEM_SHARE` (default 0.4 of free RAM). Method, parameters and every fix so far: Part 5, "Animation".
