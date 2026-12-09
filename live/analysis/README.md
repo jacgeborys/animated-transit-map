@@ -296,6 +296,9 @@ Known gaps: one weekday only; northbound Al. Prymasa Tysiąclecia mid-section ru
   and footer show the date from `ta_config.day_label()` ("cała doba w 36 sekund" dropped: not 24 h, and the
   length is visible anyway); file names carry the date. Older outputs: `_output/bus/anim/archive_20261209/`.
   For a new day: `TA_MODE=bus TA_DATE=... ` match_trips -> network -> bus_corridors -> bus_anim.
+  The raw-fix extract `_cache/{mode}_fixes_{date}.parquet` is rebuilt when the collector's CSV has grown (size kept in
+  a `.src` sidecar; mtime is useless while collect.py holds the file open) - on 9.12 the midday extract was silently
+  reused for a 19:30 render, so nothing measured after 12:15 appeared.
   A partial day scales `MIN_TRIPS_DAY` (40 buses/day per cell) to the hours covered (9.12 5-12 h: 16) - with 40 the
   midday snapshot kept 15k of ~36k cells and whole streets (default lines included) vanished.
 - **Default network from the timetable (9.12):** `network.py` (bus mode) samples EVERY scheduled shape of the day, and

@@ -87,13 +87,18 @@ def shape_lines(shp: pd.DataFrame) -> dict:
 
 
 def load_fixes() -> pd.DataFrame:
-    """Tram GPS fixes of the day: line, brigade, vehicle, t (sec since midnight), x, y."""
+    """Tram GPS fixes of the day: line, brigade, vehicle, t (sec since midnight), x, y.
+    Cached; rebuilt when the collector's CSV has grown since (a sidecar .src keeps its size - the file's mtime is not
+    updated on Windows while collect.py keeps it open). 9.12: the midday extract was silently reused at 19:45."""
     f = C.CACHE / f"{C.MODE}_fixes_{C.DATE}.parquet"
-    if f.exists():
+    src = C.LIVE_DATA / f"positions_{C.DATE}.csv"
+    stamp = f.with_suffix(".src")
+    size = str(src.stat().st_size)
+    if f.exists() and stamp.exists() and stamp.read_text() == size:
         return pd.read_parquet(f)
     cols = ["vehicle_type", "Lines", "Brigade", "VehicleNumber", "Lat", "Lon", "gps_time"]
     df = pd.concat(c[c.vehicle_type == ("Bus" if C.MODE == "bus" else "Tram")] for c in pd.read_csv(
-        C.LIVE_DATA / f"positions_{C.DATE}.csv", usecols=cols, dtype=str, chunksize=2_000_000, on_bad_lines="skip"))
+        src, usecols=cols, dtype=str, chunksize=2_000_000, on_bad_lines="skip"))
     df["gps_time"] = pd.to_datetime(df.gps_time, errors="coerce")
     df = df.dropna(subset=["gps_time", "Lat", "Lon"])
     day0 = pd.Timestamp(f"{C.DATE[:4]}-{C.DATE[4:6]}-{C.DATE[6:]}")
@@ -103,6 +108,7 @@ def load_fixes() -> pd.DataFrame:
     out = out.drop_duplicates(["veh", "t"]).sort_values(["veh", "t"]).reset_index(drop=True)
     C.CACHE.mkdir(parents=True, exist_ok=True)
     out.to_parquet(f)
+    stamp.write_text(size)
     return out
 
 
