@@ -334,8 +334,8 @@ if not DARK:
                                             halo_layers=((0.45, 1.0, 1.6), (0.9, 1.0, 0.7))),
                      "spotlight-shade": dict(_SPOT, casing_w=0, halo=1.0, halo_tint=0.0,
                                              halo_layers=((0.12, 1.0, 1.6), (0.3, 1.0, 0.7)))})
-# default: grey theme = spotlight (0.2 pt white edge, no halo); dark theme keeps its own glow ramp
-PAL = os.environ.get("TA_PAL", "now" if DARK else "spotlight")
+# default: grey theme = spotlight with a thin glow in the line's own colour, lightened (chosen 9.12); dark keeps its glow ramp
+PAL = os.environ.get("TA_PAL", "now" if DARK else "spotlight-glow")
 
 
 def basemap_layers(fig, ax, bounds, want=("parks", "bld")):

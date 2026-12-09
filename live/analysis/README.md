@@ -274,7 +274,7 @@ Known gaps: one weekday only; northbound Al. Prymasa Tysiąclecia mid-section ru
   allotments + buildings from `D:\QGIS\osm_basemap\warsaw`, one shade off the background (grey #c2cbb9 / #c9c8c3,
   dark #121c16 / #18191f). Drawn ONCE into an image (`basemap_layers`; ~34k green + ~49k building polygons in the mid
   view would slow every frame) via a black-on-white mask -> alpha (a transparent canvas gave white edge halos on dark).
-- Palette `TA_PAL` (`PALETTES`, default `spotlight`; `now` = the old grey look, kept for reference):
+- Palette `TA_PAL` (`PALETTES`, default `spotlight-glow` (chosen 9.12); `now` = the old grey look, kept for reference):
   `spotlight` ramp - colour only where it hurts: free flow light warm #f1ebe6, slowdowns rose -> red -> near-black;
   lightness monotonic (checked under deutan/protan/tritan simulation and greyscale); stops keep 80-100 % calm and
   start red at ~60 %. Background #cfcec9; unserved OSM roads graded (#e4e2dc motorway ... #d6d5d0 tertiary), all a hair
