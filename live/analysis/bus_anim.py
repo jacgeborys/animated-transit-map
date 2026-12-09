@@ -329,7 +329,11 @@ if not DARK:
     # white (halo_white), jams' shadow faint (halo_shadow) or none
     _GLOW = dict(_SPOT, halo=1.0, halo_white=0.75, halo_layers=((0.35, 1.0, 2.0), (0.7, 1.0, 1.1)))
     PALETTES.update({"spotlight": _SPOT, "spotlight-glow": dict(_GLOW, halo_shadow=0.35),
-                     "spotlight-glow-only": dict(_GLOW, halo_shadow=0.0)})
+                     "spotlight-glow-only": dict(_GLOW, halo_shadow=0.0),
+                     # edge in the line's own colour, lightened, instead of plain white (+ the same tint glowing out)
+                     "spotlight-tint": dict(_SPOT, casing_tint=0.55),
+                     "spotlight-tint-glow": dict(_SPOT, casing_tint=0.55, halo=1.0, halo_tint=0.55,
+                                                 halo_layers=((0.35, 1.0, 2.0), (0.7, 1.0, 1.1)))})
 # default: grey theme = spotlight (0.2 pt white edge, no halo); dark theme keeps its own glow ramp
 PAL = os.environ.get("TA_PAL", "now" if DARK else "spotlight")
 
@@ -661,7 +665,12 @@ def main():
         cw = cur_pal.get("casing_w", 0)
         if cw:
             lo = lw[order]
-            lco.set_segments([segs[j] for j in order]); lco.set_color(cur_pal["casing"])
+            lco.set_segments([segs[j] for j in order])
+            if "casing_tint" in cur_pal:                 # edge = the line's own colour, lightened (pink rim on red, ...)
+                c3 = col[order, :3]
+                lco.set_color(c3 + (1 - c3) * cur_pal["casing_tint"])
+            else:
+                lco.set_color(cur_pal["casing"])
             lco.set_linewidth(np.where(lo > 0, lo + 2 * cw * lw_scale, 0))
         else:
             lco.set_segments([])
@@ -693,7 +702,10 @@ def main():
                 bmix, k = bgc, halo
             gcol = RAMP_STUCK(RATIO_NORM(np.clip(rs[show], 0.2, 1.0)))[:, :3]
             sk = np.ones(len(show))                                         # per-line strength (glow vs shadow)
-            if not DARK and "halo_white" in cur_pal:
+            if not DARK and "halo_tint" in cur_pal:
+                # glow continues the tinted edge outwards: every line's own colour lightened, no shadows
+                gcol = gcol + (1 - gcol) * cur_pal["halo_tint"]
+            elif not DARK and "halo_white" in cur_pal:
                 # glow of the LIGHT lines pushed towards white (mixing them with the grey bg looked dirty);
                 # shadows of dark lines: own colour, weaker (halo_shadow; 0 = glow only)
                 light = gcol @ np.array([0.2126, 0.7152, 0.0722]) > bgc @ np.array([0.2126, 0.7152, 0.0722])

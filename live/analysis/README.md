@@ -284,7 +284,7 @@ Known gaps: one weekday only; northbound Al. Prymasa Tysiąclecia mid-section ru
   than the background) glows, jams (darker) cast a shadow. With the dark glow's wide widths and the colour mixed into
   the grey it looked DIRTY (dropped). Now `spotlight-glow` / `spotlight-glow-only`: NARROW (`halo_layers` = (alpha,
   width x line, + pt) outer/inner, ~0.8 / 0.35 pt beyond the white edge), light lines' glow pushed towards white
-  (`halo_white` 0.75), jams' shadow faint (`halo_shadow` 0.35) or none (0). Glows drawn first, shadows on top.
+  (`halo_white` 0.75), jams' shadow faint (`halo_shadow` 0.35) or none (0). Glows drawn first, shadows on top. `spotlight-tint`: the edge takes the line's own colour lightened (`casing_tint` 0.55) instead of white; `spotlight-tint-glow`: same + narrow glow in that tint (`halo_tint`). The glow is drawn UNDER line and edge, so it only shows outwards.
 - Thinnest lines thicker: `LW_0` 0.25 -> 0.45 pt, no-data 0.3 -> 0.45.
 - Compare in one run: `--stills 8:00,17:00 --pals spotlight,spotlight-halo [--bgs none,parks,parks+bld]` ->
   `still_<view>[_dark]_<palette>[_bg-<variant>]_HHMM.png` (`apply_palette` recolours everything and clears the previous
