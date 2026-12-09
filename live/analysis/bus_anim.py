@@ -149,6 +149,11 @@ def pool_matrix(ckey, sh_codes, cells):
     return (W + sparse.identity(nc, format="csr")).astype(np.float32)
 
 
+def angd(a, b):
+    """Absolute angle difference (radians, 0..pi)."""
+    return np.abs((a - b + np.pi) % (2 * np.pi) - np.pi)
+
+
 def cell_paths(ns, ckey, cells, obs, good_drawn, offset=OFFSET_M, dup_m=12, extra_min=4, sched=None):
     """Geometry: each cell drawn along EVERY distinct track of the shapes through it (+-1 sample so neighbouring cells
     join), offset right. Returns per cell a list of polylines (or None).
@@ -185,15 +190,22 @@ def cell_paths(ns, ckey, cells, obs, good_drawn, offset=OFFSET_M, dup_m=12, extr
         for j, (i0, i1) in enumerate(zip(g.i0.to_numpy(), g.i1.to_numpy())):
             if j and i1 - i0 + 1 < extra_min:                    # short extra = corner clip / turning arc
                 continue
+            # a short piece that is only a section of a TURN (the shape heads another way both before and after it,
+            # e.g. the NW bit of 174's U-turn at Rondo ONZ) is not drawn - offset 14 m it became a stub
+            if (i1 - i0 + 1 < extra_min and 0 < i0 and i1 + 1 < len(X) and SH[i0 - 1] == SH[i0] == SH[i1 + 1]
+                    and angd(HD[i0 - 1], HD[i0]) > 0.6 and angd(HD[i1 + 1], HD[i1]) > 0.6):
+                continue
             probe = np.array([[X[i0], Y[i0]], [X[(i0 + i1) // 2], Y[(i0 + i1) // 2]], [X[i1], Y[i1]]])
             if kept_pts:
                 P_ = np.concatenate(kept_pts)
                 d = np.sqrt(((probe[:, None, :] - P_[None, :, :]) ** 2).sum(-1)).min(1)
                 if (d <= dup_m).all():
                     continue
-            a_, b_ = max(i0 - 1, 0), i1 + 1
-            sl = np.arange(a_, min(b_, len(X) - 1) + 1)
-            sl = sl[SH[sl] == SH[i0]]
+            # +-1 sample so neighbouring cells join - but only a sample heading the same way (<= 45 deg): a sample
+            # already on the next leg of a sharp turn, offset 14 m to ITS right, poked out (174's tip at Rondo ONZ)
+            ext = [i for i, ref in ((i0 - 1, i0), (i1 + 1, i1)) if 0 <= i < len(X) and SH[i] == SH[i0]
+                   and angd(HD[i], HD[ref]) <= np.pi / 4]
+            sl = np.sort(np.r_[np.arange(i0, i1 + 1), ext]).astype(np.int64)
             kept_pts.append(np.column_stack([X[sl], Y[sl]]))
             hh = HD[sl]
             out.append(np.column_stack([X[sl] + np.cos(hh) * offset, Y[sl] - np.sin(hh) * offset]))

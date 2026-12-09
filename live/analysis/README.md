@@ -315,6 +315,9 @@ Known gaps: one weekday only; northbound Al. Prymasa Tysiąclecia mid-section ru
   (observed runs, else scheduled T0..T1), the main track = busiest shape, extras only when >= 40 m through the cell
   (`extra_min` 4) and not within 12 m of a kept track (`dup_m`; 25 m changed nothing). Rondo ONZ keeps a chord: the
   shapes of 106/174/178 really cross the roundabout 15-22 m from its centre. 39,908 tracks for 38,752 cells.
+  Sharp turns (174's U-turn at Rondo ONZ): the +-1 joining sample is added only when it heads the same way (<= 45 deg;
+  a sample already on the next leg, offset 14 m to ITS right, poked out), and a short piece (< 40 m) that is only a
+  section of a turn (the shape heads another way before AND after it) is not drawn: 671 cells lose their stub.
 - Clock in fixed character slots (`fixed_clock`, 9.12): right-aligned proportional digits changed width every minute and the
   hours jumped; now each character is centred in a cell as wide as the widest digit (tabular figures by hand).
 - Compare in one run: `--stills 8:00,17:00 --pals spotlight,spotlight-halo [--bgs none,parks,parks+bld]` ->
