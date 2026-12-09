@@ -195,7 +195,7 @@ Bash: `TA_MODE=bus py -3.11 <script>`; PowerShell: `$env:TA_MODE='bus'; py -3.11
 | B2 | `network.py` | `_cache/bus/net_samples_<date>.parquet` | ~5 min |
 | B3 | `bus_corridors.py` | `_output/bus/corridors_<date>.json/.csv`, `bus_lane_candidates_<date>.csv` | ~2 min |
 | B4 | `bus_pngs.py` | `_output/png/bus/`: 04, 05, 06 (14 most congested), 12 maps, 13 candidates | ~1 min |
-| B5 | `bus_anim.py --view centre\|city` | `_output/bus/anim/autobusy_korki_<view>.mp4` (36 s, 4:5; `--stills 8:00,17:00` for test PNGs) | ~8–10 min |
+| B5 | `bus_anim.py --view centre\|mid\|city` | `_output/bus/anim/autobusy_korki_<date>_<view>.mp4` (4:5; `--stills 8:00,17:00` for test PNGs) | ~8–10 min |
 
 - **Bus size** (places) from the PLANNED GTFS `fleet_type` (`G-np18m` 150, `H-el18m` 135, `M-np12m` 95, `L-el12m` 85,
   `K-np8-10m` 55; `ta_config.BUS_PLACES`, assumption). Planned type = actual on every trip on 24.11 (crosstab diagonal).
@@ -290,6 +290,12 @@ Known gaps: one weekday only; northbound Al. Prymasa Tysiąclecia mid-section ru
 - Glow rings grow with the line (`halo_layers` x1.45 / x1.2 + 0.8 / 0.35 pt; a fixed +1.6 pt was 3x a side street
   and a hairline on trunks). No bus for an hour (after the 60 min hold) = thin line in the FREE-FLOW colour, not grey
   (`nodata` #f1ebe6) - no grey/colour flicker on quiet streets in the morning and evening.
+- **Other days (9.12):** `TA_DATE=YYYYMMDD` (default 20261124) for every script; GTFS services of the day come from
+  `calendar_dates.txt` (9.12 runs under service "2026-12-02:PcS" - the old service-id prefix test found no trips).
+  `TA_T1=HH:MM` ends the animation early for a day still being collected (9.12: data snapshot at midday). Subtitle
+  and footer show the date from `ta_config.day_label()` ("cała doba w 36 sekund" dropped: not 24 h, and the
+  length is visible anyway); file names carry the date. Older outputs: `_output/bus/anim/archive_20261209/`.
+  For a new day: `TA_MODE=bus TA_DATE=... ` match_trips -> network -> bus_corridors -> bus_anim.
 - Clock in fixed character slots (`fixed_clock`, 9.12): right-aligned proportional digits changed width every minute and the
   hours jumped; now each character is centred in a cell as wide as the widest digit (tabular figures by hand).
 - Compare in one run: `--stills 8:00,17:00 --pals spotlight,spotlight-halo [--bgs none,parks,parks+bld]` ->
@@ -303,7 +309,7 @@ Known gaps: one weekday only; northbound Al. Prymasa Tysiąclecia mid-section ru
 - Dark theme (`TA_THEME=dark`) keeps its own glow ramp (`now` palette): the glow is its "edge" - jams emit light - and a
   white rim on near-black would look like neon and fight it.
 (PowerShell: `$env:TA_MODE='bus'`). Needs `match_trips.py` + `network.py` in bus mode. ~1 min prep + ~8–10 min render
-per view → `_output/bus/anim/autobusy_korki_<view>.mp4` (git-ignored) and `still_<view>_HHMM.png`. Optional
+per view → `_output/bus/anim/autobusy_korki_<date>_<view>.mp4` (git-ignored) and `still_<date>_<view>_HHMM.png`. Optional
 `TA_MEM_SHARE` (default 0.4 of free RAM). Method, parameters and every fix so far: Part 5, "Animation".
 
 What a frame shows (final state 7.12.2026):
