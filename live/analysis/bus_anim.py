@@ -10,7 +10,7 @@ Bus step 5 — animation: how stuck the buses are, through the day (run with TA_
   * line width = buses per hour (same smoothing)
   * bottom strip: buses "standing in traffic" city-wide = excess time vs free flow per minute / 60
 
-Output: _output/bus/anim/autobusy_korki_<view>.mp4 (+ stills with --stills)
+Output: _output/bus/anim/autobusy_korki_<date>_<view>.mp4 (+ stills with --stills); TA_DATE, TA_T1 (see ta_config)
 Usage:  TA_MODE=bus py -3.11 live/analysis/bus_anim.py --view centre [--stills 8:00,12:00,17:00]
 """
 
@@ -47,7 +47,9 @@ CLOSE_MIN_MIN = 30             # ... for >= 30 minutes, agreed by >= 60 % of the
 CLOSED_COL = "#ecece8"              # closed stretch: solid pale grey, lighter than the background = "switched off"
 HOLD_MIN = 60                   # keep the last measured colour this long when no bus passes
 STEP_MIN = 1
-T0, T1 = 5 * 60, 23 * 60
+T0 = 5 * 60
+# last frame (TA_T1=HH:MM for a day still being collected; default 23:00)
+T1 = (lambda v: int(v.split(":")[0]) * 60 + int(v.split(":")[1]))(os.environ.get("TA_T1", "23:00"))
 MIN_BUSES_H = 3                # smoothed buses/hour needed to MEASURE a colour (below: hold the last one)
 MIN_TRIPS_DAY = 40
 REF_MIN_BUSES = 2              # buses an hour (pooled average) for that hour to count towards free flow
@@ -571,7 +573,7 @@ def main():
     fig = plt.figure(figsize=(8, 10), dpi=135, facecolor=A_BG)
     fig.text(0.06, 0.965, "Gdzie stoją\nwarszawskie autobusy", fontsize=24, fontweight=800, family=HEAD,
              va="top", color=INK, linespacing=1.1)
-    fig.text(0.06, 0.884, "Wtorek 24.11.2026, cała doba w 36 sekund.",
+    fig.text(0.06, 0.884, C.day_label(cap=True),
              fontsize=10.5, color=INK2, va="top")
     cb = fig.add_axes([0.06, 0.814, 0.40, 0.009])
     cbim = cb.imshow(np.linspace(0, 1, 256)[None, :], aspect="auto", cmap=RAMP_STUCK, extent=[0.2, 1.0, 0, 1])
@@ -632,14 +634,16 @@ def main():
     cur = sx.axvline(T0 / 60, color=INK, lw=1.2)
     dot, = sx.plot([], [], "o", color=INK, ms=4)
     sx.set_xlim(T0 / 60, T1 / 60); sx.set_ylim(0, stuck_f.max() * 1.15)
-    sx.set_xticks(range(6, 24, 2)); sx.set_xticklabels([f"{h}:00" for h in range(6, 24, 2)], fontsize=8)
+    hx = [h for h in range(6, 24, 2) if h * 60 <= T1]      # ticks beyond T1 would stretch the axis
+    sx.set_xticks(hx); sx.set_xticklabels([f"{h}:00" for h in hx], fontsize=8)
+    sx.set_xlim(T0 / 60, T1 / 60)
     sx.tick_params(axis="y", labelsize=7.5, length=0); sx.tick_params(axis="x", length=0)
     for s in sx.spines.values():
         s.set_visible(False)
     sx.grid(axis="y", color=A_RULE, lw=0.5); sx.set_facecolor(A_BG)
     sx.set_title("Cała sieć: ile autobusów naraz „stoi” w korkach (strata czasu wobec jazdy bez korków)", fontsize=8.6,
                  color=INK2, loc="left", pad=4)
-    fig.text(0.06, 0.012, "Dane: GPS autobusów ZTM, rozkład GTFS (mkuran.pl), OpenStreetMap · wtorek 24.11.2026",
+    fig.text(0.06, 0.012, "Dane: GPS autobusów ZTM, rozkład GTFS (mkuran.pl), OpenStreetMap · " + C.day_label(),
              fontsize=7.4, color=K_FOOT, va="bottom")
 
     cur_pal = {}
@@ -757,13 +761,13 @@ def main():
                 for b in bgs:
                     set_bg(bgl, b)
                     btag = (f"_{pn}" if a.pals else "") + (f"_bg-{b.replace('+', '-')}" if a.bgs else "")
-                    f = outdir / f"still_{a.view}{SUFFIX}{btag}_{h:02d}{mm:02d}.png"
+                    f = outdir / f"still_{C.DATE}_{a.view}{SUFFIX}{btag}_{h:02d}{mm:02d}.png"
                     fig.savefig(f, dpi=135, facecolor=cur_pal["bg"]); print("  ", f.name)
         return
     frames = [int(np.flatnonzero(fmins == t)[0]) for t in range(T0, T1 + 1, STEP_MIN)]
     plt.rcParams["animation.ffmpeg_path"] = FFMPEG
     writer = animation.FFMpegWriter(fps=FPS, codec="libx264", bitrate=6000, extra_args=["-pix_fmt", "yuv420p"])
-    out = outdir / f"autobusy_korki_{a.view}{SUFFIX}.mp4"
+    out = outdir / f"autobusy_korki_{C.DATE}_{a.view}{SUFFIX}.mp4"
     anim = animation.FuncAnimation(fig, draw, frames=frames, blit=False)
     anim.save(str(out), writer=writer, dpi=135, savefig_kwargs={"facecolor": cur_pal["bg"]})
     print("wrote", out, f"({len(frames)} frames, {len(frames) / FPS:.0f} s)")

@@ -8,7 +8,16 @@ priority_scenarios.py / report.py; the measured tables do not depend on it.
 import os
 from pathlib import Path
 
-DATE = "20261124"                       # positions_<DATE>.csv in live/data/
+DATE = os.environ.get("TA_DATE", "20261124")   # positions_<DATE>.csv in live/data/ (TA_DATE=YYYYMMDD for another day)
+_DOW = ["poniedziałek", "wtorek", "środa", "czwartek", "piątek", "sobota", "niedziela"]
+
+
+def day_label(cap=False) -> str:
+    """"wtorek 24.11.2026" for DATE (animation subtitles and footers)."""
+    import datetime as _dt
+    d = _dt.date(int(DATE[:4]), int(DATE[4:6]), int(DATE[6:]))
+    w = _DOW[d.weekday()]
+    return f"{w.capitalize() if cap else w} {d.day}.{d.month}.{d.year}"
 
 ROOT       = Path(__file__).resolve().parents[2]
 LIVE_DATA  = ROOT / "live" / "data"

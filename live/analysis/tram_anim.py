@@ -372,7 +372,7 @@ def main():
     fig = plt.figure(figsize=(8, 10), dpi=135, facecolor=A_BG)
     fig.text(0.06, 0.965, f"Gdzie tracą czas\nlinie {', '.join(glines)}" if a.group else "Gdzie tracą czas\nwarszawskie tramwaje", fontsize=24, fontweight=800, family=P.HEAD,
              va="top", color=INK, linespacing=1.1)
-    fig.text(0.06, 0.884, (f"Tramwaje przez {gname} · " if a.group else "") + "Wtorek 24.11.2026, cała doba w 36 sekund.", fontsize=10.5, color=INK2, va="top")
+    fig.text(0.06, 0.884, (f"Tramwaje przez {gname} · " if a.group else "") + C.day_label(cap=True), fontsize=10.5, color=INK2, va="top")
     fig.text(0.06, 0.848, "Strata czasu wobec jazdy w idealnych warunkach na danym odcinku "
              "(50 km/h, łuki, rozjazdy, hamowanie na przystankach).\nKażdy kierunek po swojej prawej stronie toru; "
              "grubość = sekundy straty na 100 m, na każdy tramwaj.", fontsize=8.4, color=INK2, va="top", linespacing=1.3)
@@ -430,7 +430,7 @@ def main():
     sx.grid(axis="y", color=A_RULE, lw=0.5); sx.set_facecolor(A_BG)
     sx.set_title((f"Linie {', '.join(glines)}" if a.group else "Cała sieć") + ": ile tramwajów naraz traci czas (czerwone: zatrzymania, niebieskie: wolna jazda)",
                  fontsize=8.6, color=INK2, loc="left", pad=4)
-    fig.text(0.06, 0.012, "Dane: GPS tramwajów ZTM, rozkład GTFS (mkuran.pl), OpenStreetMap · wtorek 24.11.2026 · "
+    fig.text(0.06, 0.012, "Dane: GPS tramwajów ZTM, rozkład GTFS (mkuran.pl), OpenStreetMap · " + C.day_label() + " · "
              "bez awarii > 8 min", fontsize=7.4, color="#5d5e5a", va="bottom")
 
     edge = lambda off_pt: np.split(PP + NN * (off_pt * mpp)[:, None], cut)

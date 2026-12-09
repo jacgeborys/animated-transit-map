@@ -44,7 +44,11 @@ def load_gtfs():
     routes = pd.read_csv(g / "routes.txt", dtype=str)
     trams = set(routes.loc[routes.route_type == ("3" if C.MODE == "bus" else "0"), "route_id"])
     trips = pd.read_csv(g / "trips.txt", dtype=str)
-    trips = trips[trips.service_id.str.startswith(iso) & trips.route_id.isin(trams)].copy()
+    # services running on DATE from calendar_dates (a later day can reuse an earlier date's service id, e.g. 9.12 ->
+    # "2026-12-02:PcS"; the old prefix test on the service id found no trips then). Same trips for 24.11.
+    cd = pd.read_csv(g / "calendar_dates.txt", dtype=str)
+    services = set(cd.loc[(cd.date == C.DATE) & (cd.exception_type == "1"), "service_id"])
+    trips = trips[trips.service_id.isin(services) & trips.route_id.isin(trams)].copy()
     if trips.empty:
         raise SystemExit(f"{g.name} has no {C.MODE} trips on {iso}")
     keep = set(trips.trip_id)
