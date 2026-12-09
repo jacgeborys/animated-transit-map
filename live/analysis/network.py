@@ -39,7 +39,10 @@ def main():
     geoms = T.shape_lines(shp)
     obs = pd.read_parquet(C.CACHE / f"trips_obs_{C.DATE}.parquet")
     rows = []
-    for sid in obs.shape_id.unique():
+    # buses: EVERY scheduled shape of the day (the animation's default network comes from the timetable; with only
+    # observed shapes a street whose buses failed to match vanished - Okopowa 9.12); trams: observed shapes as before
+    sids = trips.shape_id.unique() if C.MODE == "bus" else obs.shape_id.unique()
+    for sid in sids:
         L = geoms[sid]
         m = np.arange(0, L.length, STEP_M)
         p = shapely.line_interpolate_point(L, m)
@@ -68,7 +71,7 @@ def main():
 
     # tram-km per street (trips x length) to see which corridors matter
     nt = obs.groupby("shape_id").size()
-    ns["runs"] = ns.shape_id.map(nt)
+    ns["runs"] = ns.shape_id.map(nt).fillna(0)
     s = (ns.groupby("street").runs.sum() * STEP_M / 1000).sort_values(ascending=False)
     print("tram-km/day by street:\n", s.head(45).round(0).to_string())
 

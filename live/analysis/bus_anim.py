@@ -184,7 +184,7 @@ def prepare():
     iv = iv[~iv.anomaly & (iv.kmh <= MAX_KMH) & (iv.zone != "terminus") & ~(iv.stand & (iv.zone == "platform"))]
     iv = iv[["trip_id", "t0", "dt", "m", "dm"]].join(obs.set_index("trip_id").shape_id, on="trip_id")
     ns = pd.read_parquet(C.CACHE / f"net_samples_{C.DATE}.parquet", columns=["shape_id", "m", "x", "y", "heading", "street"])
-    ns = ns[ns.shape_id.isin(set(obs.shape_id))].sort_values(["shape_id", "m"]).reset_index(drop=True)
+    ns = ns.sort_values(["shape_id", "m"]).reset_index(drop=True)          # every SCHEDULED shape (network.py)
     hs = (np.floor(((ns.heading.to_numpy() + 22.5) % 360) / 45)).astype(np.int64)
     ckey = (np.floor(ns.x.to_numpy() / CELL).astype(np.int64) * 100000 + np.floor(ns.y.to_numpy() / CELL).astype(np.int64)) * 8 + hs
     sh_codes, sh_uni = pd.factorize(ns.shape_id)
@@ -219,7 +219,19 @@ def prepare():
     # a partial day (TA_T1 < 23:00) scales the threshold to the hours covered - with 40/day a 5-12 snapshot dropped
     # every street with < 40 buses by noon, default lines included (9.12)
     min_trips = max(8, round(MIN_TRIPS_DAY * min(1.0, (T1 - T0) / (23 * 60 - T0))))
-    good = cu[cn >= min_trips]
+    # the DEFAULT network comes from the timetable: a cell is kept when enough buses are SCHEDULED through it (first
+    # departure T0..T1) or observed - a street whose buses failed to match (stale brigades, Okopowa 9.12) stays as a
+    # white default line instead of vanishing; real no-shows are flagged by the closure detection
+    trips_s, st_s, _ = T.load_gtfs()
+    dep0 = st_s.groupby("trip_id").dep_s.min()
+    trips_s = trips_s[trips_s.trip_id.map(dep0).between(T0 * 60, T1 * 60)]
+    n_sh = trips_s.groupby("shape_id").size()
+    sc_cells = pd.DataFrame({"cell": ckey, "shape_id": ns.shape_id.to_numpy()}).drop_duplicates()
+    sc_cells["n"] = sc_cells.shape_id.map(n_sh).fillna(0)
+    sched_n = sc_cells.groupby("cell").n.sum()
+    good = np.union1d(cu[cn >= min_trips], sched_n.index[sched_n >= min_trips].to_numpy())
+    print(f"cells kept: {len(good):,} ({(cn >= min_trips).sum():,} by observed buses, "
+          f"{(sched_n >= min_trips).sum():,} by scheduled ones)")
     cells = pd.DataFrame(index=pd.Index(good, name="cell"))
     cells["k"] = np.arange(len(cells))
     nc = len(cells)
@@ -273,7 +285,8 @@ def prepare():
     DM = (W @ DM).astype(np.float32); gc.collect()
     DT = (W @ DT).astype(np.float32); gc.collect()
 
-    paths = cell_paths(ns, ckey, cells, obs, cells.index[np.isfinite(rps)])
+    # every kept cell is drawn; without a free-flow reference it simply stays in the default (no-data) colour
+    paths = cell_paths(ns, ckey, cells, obs, cells.index)
     SCH = sched_passages(ns, ckey, cells, mins)
     cs = pd.DataFrame({"cell": ckey, "street": ns.street.to_numpy()}).dropna()
     cells["street"] = (cs.groupby(["cell", "street"]).size().reset_index().sort_values(0)

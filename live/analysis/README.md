@@ -298,6 +298,13 @@ Known gaps: one weekday only; northbound Al. Prymasa Tysiąclecia mid-section ru
   For a new day: `TA_MODE=bus TA_DATE=... ` match_trips -> network -> bus_corridors -> bus_anim.
   A partial day scales `MIN_TRIPS_DAY` (40 buses/day per cell) to the hours covered (9.12 5-12 h: 16) - with 40 the
   midday snapshot kept 15k of ~36k cells and whole streets (default lines included) vanished.
+- **Default network from the timetable (9.12):** `network.py` (bus mode) samples EVERY scheduled shape of the day, and
+  `bus_anim.prepare` keeps a cell when enough buses are SCHEDULED through it (first departure T0..T1) or observed;
+  every kept cell is drawn (no free-flow reference = default colour). Before, a cell needed observed buses AND a
+  reference, so a street whose buses failed to match vanished (Okopowa 9.12). GPS only colours the network; no-shows
+  are greyed by the closure detection. `ta_common.gtfs_dir()` picks the newest feed whose calendar_dates covers
+  DATE: 9.12 with the 24.11 feed had stale brigades (line 180: 15 of 68 trips matched; fresh feed: 68/68, 91 % of
+  fixes). Download a fresh feed (`core/gtfs_downloader.py`) for every new day.
 - Clock in fixed character slots (`fixed_clock`, 9.12): right-aligned proportional digits changed width every minute and the
   hours jumped; now each character is centred in a cell as wide as the widest digit (tabular figures by hand).
 - Compare in one run: `--stills 8:00,17:00 --pals spotlight,spotlight-halo [--bgs none,parks,parks+bld]` ->

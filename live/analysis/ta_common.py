@@ -9,8 +9,14 @@ import ta_config as C
 
 
 def gtfs_dir():
-    dirs = sorted(d for d in C.RAW_DIR.glob("warsaw_gtfs_*") if d.is_dir() and "with" not in d.name)
-    return dirs[-1]
+    """Newest feed whose calendar_dates covers DATE (a newer feed may not reach back to an older analysed day, and an
+    older one has stale brigades: 9.12 with the 24.11 feed matched 15 of 68 line-180 trips)."""
+    dirs = sorted((d for d in C.RAW_DIR.glob("warsaw_gtfs_*") if d.is_dir() and "with" not in d.name), reverse=True)
+    for d in dirs:
+        f = d / "calendar_dates.txt"
+        if f.exists() and any(line.startswith(C.DATE + ",") for line in open(f, encoding="utf-8")):
+            return d
+    return dirs[0]
 
 
 def hms(s: pd.Series) -> np.ndarray:
