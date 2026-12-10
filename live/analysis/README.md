@@ -396,7 +396,7 @@ braking / pulling away of the run ideal, which now brakes only around real (near
 5 km/h; before every < 12 km/h interval did). Marszałkowska Pl. Bankowy -> Królewska (no stop, gentle curves: ideal
 34-42 km/h, real 25-30, creeping 12-15 km/h past the Senatorska / Pl. Bankowy junction) was drawn mostly red although
 trams barely stand there (~3 s/tram); now mostly blue. City-wide 9.12: red 175 -> 106 tram-h/day, blue 207 -> 277.
-**`TA_SPLIT` trial (10.12):** `model` (default, rules above) | `obsN` = observed only: red = GPS shows the tram standing
+**`TA_SPLIT` (10.12, default `obs15`):** `model` (rules above) | `obsN` = observed only: red = GPS shows the tram standing
 (< N m between fixes ~10 s apart) outside a platform, blue = all other loss vs the static ideal, no speed thresholds,
 no braking attribution, no near-side estimate | `one` = obs5 total in one colour. 9.12 totals (tram-h/day): model
 red ~820 (425 standing + 106 crawl/braking + ~290 near-side estimate) / blue 277; obs15 420 / 385; obs5 323 / 438;

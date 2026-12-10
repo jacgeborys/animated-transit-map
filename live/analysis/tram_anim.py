@@ -60,7 +60,7 @@ RUN_HALT_KMH = 5               # ... slower than this = a (near) stand-still: th
 #            platform; blue = all other lost time vs the static ideal. No thresholds on speed, no braking
 #            attribution, no near-side estimate. A stop shorter than the fix interval reads as slow movement.
 #   one    - obs5 total drawn in ONE colour (no cause split)
-SPLIT = os.environ.get("TA_SPLIT", "model")
+SPLIT = os.environ.get("TA_SPLIT", "obs15")          # obs15 chosen 10.12
 OBS = SPLIT != "model"
 STAND_M = 5.0 if SPLIT == "one" else (float(SPLIT[3:]) if SPLIT.startswith("obs") else None)
 INCIDENT_S = 8 * 60            # stand-still episodes longer than this = incidents, not drawn
