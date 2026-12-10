@@ -389,7 +389,7 @@ Same light look as the bus map: `bus_anim._SPOT` background / graded roads / wat
 keys in a box ON the map, placed automatically in the corner covering the fewest track points (a covered label counts
 1000; 9.12: centre bottom-left, mid / city top-right); slim timeline. Text: "Sekundy straty na 100 m, na każdy tramwaj
 - wobec idealnego przejazdu: 50 km/h z uwzględnieniem łuków, rozjazdów i hamowania na przystankach"; viaduct label
-without "Muzeum Narodowe - Most Poniatowskiego".
+without "Muzeum Narodowe - Most Poniatowskiego". City view: no place labels.
 
 Why not the bus method: trams lose time to signals and restrictions ALL DAY, so "speed vs the stretch's fastest
 hours" would normalise Most Gdański away. Reference = perfect LOCAL conditions: the ideal run of `slow_running.py`

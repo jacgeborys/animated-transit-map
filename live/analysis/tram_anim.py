@@ -413,7 +413,7 @@ def main():
         return int(inside(geo["P"]).sum()) + 1000 * int(inside(label_pts).sum())
 
     label_pts = []
-    for _, x, y, (ox, oy) in ([] if a.group else LABELS):
+    for _, x, y, (ox, oy) in ([] if a.group or a.view == "city" else LABELS):
         if y is None:
             x, y = J.loc[J.name == x, ["x", "y"]].to_numpy()[0]
         for f_ in (0, 0.5, 1, 1.5, 2.5):                                    # anchor -> along the text block
@@ -469,7 +469,7 @@ def main():
     pc_band = PolyCollection([], linewidths=0.3, zorder=4)
     ax.add_collection(pc_band)
     halo = [matplotlib.patheffects.withStroke(linewidth=2.6, foreground=A_BG)]
-    for txt, x, y, (ox, oy) in ([] if a.group else LABELS):
+    for txt, x, y, (ox, oy) in ([] if a.group or a.view == "city" else LABELS):
         if y is None:
             x, y = J.loc[J.name == x, ["x", "y"]].to_numpy()[0]
         if bounds[0] < x < bounds[2] and bounds[1] < y < bounds[3]:
