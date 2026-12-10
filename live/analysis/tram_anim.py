@@ -51,7 +51,8 @@ from pngs import INK, INK2
 MIN_TRIPS_DAY = 40             # trams/day for a cell to be drawn
 MIN_TRAMS_H = 3                # smoothed trams/hour needed to MEASURE a cell (below: hold the last value)
 STOP_BEFORE, STOP_AFTER = 50, 100   # no slow-rolling measure around platforms (GPS smear, see docstring)
-HALT_KMH = 12                  # line interval slower than this = contains a stop / crawl
+HALT_KMH = 8                   # line interval slower than this = contains a stop / crawl (red; was 12 until 10.12)
+RUN_HALT_KMH = 5               # ... slower than this = a (near) stand-still: the run ideal brakes / pulls away there
 INCIDENT_S = 8 * 60            # stand-still episodes longer than this = incidents, not drawn
 NEARSIDE_BACK_M = 30           # near-side platform red drawn this far before the junction's first signal
 MIN_VALID_SHARE = 0.25         # slow rolling needs this share of the cell's distance outside platform zones
@@ -176,7 +177,10 @@ def prepare(lines=None):
     inc = ivall.set_index(["tc", "episode"]).index.isin(ep.index[ep > INCIDENT_S]) & ivall.stand.to_numpy()
     print(f"incidents (stand-stills > {INCIDENT_S // 60} min): {ivall.dt[inc].sum() / 3600:.0f} tram-h left out")
     ivall = ivall[~inc]
-    halts = ivall[(ivall.stand | (ivall.kmh < HALT_KMH)) & (ivall.zone == "line") & ivall.shape_id.notna()]
+    # run ideal brakes / pulls away only around REAL (near) stand-stills: with every < 12 km/h interval counted,
+    # creeping through a junction (Marszałkowska x Senatorska, 12-15 km/h) dragged ~100 m of braking + pulling
+    # away into red on either side, though no tram stopped there (10.12)
+    halts = ivall[(ivall.stand | (ivall.kmh < RUN_HALT_KMH)) & (ivall.zone == "line") & ivall.shape_id.notna()]
     skey = np.sort(halts.tc.to_numpy() * 1e6 + halts.m.to_numpy())
 
     # moving intervals -> 10 m pieces (as bus_anim.expand) + static and run ideal per piece

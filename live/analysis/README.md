@@ -391,6 +391,11 @@ keys in a box ON the map, placed automatically in the corner covering the fewest
 - wobec idealnego przejazdu: 50 km/h z uwzględnieniem łuków, rozjazdów i hamowania na przystankach"; viaduct label
 without "Muzeum Narodowe - Most Poniatowskiego". City view: no place labels. Legend box flush in its corner (square);
 streets one step greyer than the bus map (`TRAM_ROADS`, tracks already pure white).
+**Red vs blue fix (10.12):** red (stops) = standing outside platforms + intervals < `HALT_KMH` 8 km/h (was 12) + the
+braking / pulling away of the run ideal, which now brakes only around real (near) stand-stills (< `RUN_HALT_KMH`
+5 km/h; before every < 12 km/h interval did). Marszałkowska Pl. Bankowy -> Królewska (no stop, gentle curves: ideal
+34-42 km/h, real 25-30, creeping 12-15 km/h past the Senatorska / Pl. Bankowy junction) was drawn mostly red although
+trams barely stand there (~3 s/tram); now mostly blue. City-wide 9.12: red 175 -> 106 tram-h/day, blue 207 -> 277.
 
 Why not the bus method: trams lose time to signals and restrictions ALL DAY, so "speed vs the stretch's fastest
 hours" would normalise Most Gdański away. Reference = perfect LOCAL conditions: the ideal run of `slow_running.py`
