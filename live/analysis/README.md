@@ -390,7 +390,8 @@ keys in a box ON the map, placed automatically in the corner covering the fewest
 1000; 9.12: centre bottom-left, mid / city top-right); slim timeline. Text: "Sekundy straty na 100 m, na każdy tramwaj
 - wobec idealnego przejazdu: 50 km/h z uwzględnieniem łuków, rozjazdów i hamowania na przystankach"; viaduct label
 without "Muzeum Narodowe - Most Poniatowskiego". City view: no place labels. Legend box flush in its corner (square);
-streets one step greyer than the bus map (`TRAM_ROADS`, tracks already pure white).
+streets one step greyer than the bus map (`TRAM_ROADS`, tracks already pure white). White track 1.5 pt in the loss
+map (`spot`, 10.12; gap 0.7 so bands still start at its edge).
 **Red vs blue fix (10.12):** red (stops) = standing outside platforms + intervals < `HALT_KMH` 8 km/h (was 12) + the
 braking / pulling away of the run ideal, which now brakes only around real (near) stand-stills (< `RUN_HALT_KMH`
 5 km/h; before every < 12 km/h interval did). Marszałkowska Pl. Bankowy -> Królewska (no stop, gentle curves: ideal

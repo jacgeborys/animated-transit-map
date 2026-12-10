@@ -73,7 +73,7 @@ MIN_VALID_SHARE = 0.25         # slow rolling needs this share of the cell's dis
 # ~v^2 / 2K below K (small everyday losses fade out), ~W (v - K) above (real problems keep their rank but bulge less),
 # capped; split between the red / blue bands in proportion; white track centreline for sharpness, bands start at its edge
 STYLES = {"now": dict(w=0.30, knee=0, cap=12, per_band=True, net="#3f403d", net_lw=0.5, gap=0.7),
-          "spot": dict(w=0.28, knee=3, cap=14, per_band=False, net="#ffffff", net_lw=1.0, gap=0.5),
+          "spot": dict(w=0.28, knee=3, cap=14, per_band=False, net="#ffffff", net_lw=1.5, gap=0.7),
           # proportional: width linear in s/100 m -> band AREA = seconds one tram loses on the stretch
           "lin": dict(w=0.22, knee=0, cap=40, per_band=False, net="#ffffff", net_lw=1.0, gap=0.5),
           # TA_METRIC=pace: width linear in s per 100 m of travel -> band AREA = time one tram takes for the stretch
