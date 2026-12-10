@@ -84,7 +84,8 @@ STYLES = {"now": dict(w=0.30, knee=0, cap=12, per_band=True, net="#3f403d", net_
           "flat2": dict(w=2.4, knee=0, cap=30, per_band=False, net="none", net_lw=0, gap=0.15, pw="flat"),
           "freq": dict(w=0.12, knee=0, cap=30, per_band=False, net="#ffffff", net_lw=1.0, gap=0.5, pw="freq")}
 for _pal in ("spotlight", "magma", "plasma", "viridis", "coral-teal", "mint-coral", "rdylbu-light", "magma-blue",
-             "magma-blue2", "magma-blue3"):
+             "magma-blue2", "magma-blue3",
+             "lin-rocket", "lin-magma", "lin-mako", "lin-navy", "lin-cividis", "lin-viridis"):
     STYLES[f"speed-{_pal}"] = dict(STYLES["speed"], pal=_pal)                  # --styles speed-magma,...
 # legend per speed-map variant: title, explanation, width-key values, unit
 PACE_TXT = {"pace": ("Czas przejazdu 100 m, na każdy tramwaj", "grubość = sekundy na 100 m; z postojami na światłach\n"
@@ -102,7 +103,7 @@ PACE = METRIC == "pace"
 # diverging speed scale (RdYlBu, colour-blind safe): red = slow, pale yellow ~ 20 km/h, blue = fast
 RAMP_SPEED = LinearSegmentedColormap.from_list("speed", ["#a50026", "#e0462f", "#f98e52", "#f6d48b", "#b5d8e6",
                                                          "#6aa7cf", "#2c6aae", "#1b3d87"])
-NORM_SPEED = Normalize(5, 40)                                                 # km/h
+NORM_SPEED = Normalize(5, 50)                                                 # km/h (5-40 saturated: 8:00 median = 40)
 # speed palettes to compare (slow -> fast; 10.12): fast sections are the WIDE ones in the 'speed' variant, so the
 # fast end is light and the strong colours stay on the slow spots
 _cm = lambda name, a, b: LinearSegmentedColormap.from_list(name, matplotlib.colormaps[name](np.linspace(a, b, 9)))
@@ -125,6 +126,15 @@ SPEED_PALS = {
     "magma-blue3": LinearSegmentedColormap.from_list("mb3", [((v - 5) / 35, c) for v, c in [
         (5, "#0c0625"), (8, "#2b0b55"), (11, "#5f1974"), (14, "#a4316f"), (17, "#d24e65"), (20, "#dd7665"),
         (23, "#a29cdf"), (26, "#9ab6ee"), (29, "#99ccf4"), (32, "#a9dbf7"), (36, "#c6e8fa"), (40, "#e2f3fd")]]),
+    # LINEAR lightness (10.12): L* 5 (slowest) -> 70 (fastest), equal steps per km/h; the fastest colour stays darker
+    # than the background (L* 82.7), so every band reads as a shadow deepening as trams slow down (LCh paths,
+    # sRGB-clipped chroma)
+    "lin-rocket": LinearSegmentedColormap.from_list("lin-rocket", ['#120c28', '#2a143d', '#4a154d', '#6e0d57', '#8f025a', '#ad0a5b', '#c91b58', '#db3a59', '#e55a63', '#ee766f', '#f58f7e']),
+    "lin-magma": LinearSegmentedColormap.from_list("lin-magma", ['#030e30', '#171947', '#33205d', '#532470', '#78247a', '#9c247a', '#be2976', '#d83b6c', '#e95660', '#f47357', '#f99052']),
+    "lin-mako": LinearSegmentedColormap.from_list("lin-mako", ['#00112a', '#001f3e', '#002d53', '#033c67', '#014d79', '#005e87', '#017095', '#0c83a1', '#0296ad', '#0faab6', '#40bcba']),
+    "lin-navy": LinearSegmentedColormap.from_list("lin-navy", ['#001221', '#002037', '#022f4a', '#003e61', '#064d76', '#045d8d', '#006ea4', '#0c7fb9', '#3390c9', '#57a1d4', '#74b2df']),
+    "lin-cividis": LinearSegmentedColormap.from_list("lin-cividis", ['#001221', '#012135', '#012f48', '#1f3d52', '#364b5b', '#4d5a64', '#476e77', '#48827c', '#5e9476', '#88a268', '#bdab62']),
+    "lin-viridis": LinearSegmentedColormap.from_list("lin-viridis", ['#020840', '#001b4d', '#002b5b', '#023c6a', '#024e72', '#016178', '#05737c', '#05877e', '#089b7d', '#3ead74', '#6cbd68']),
 }
 STYLE = "spot"
 
@@ -528,7 +538,7 @@ def main():
     keys = keys.get(SPLIT, [(RAMP_STOP, "postój poza przystankiem (GPS: tramwaj stoi)"),
                             (RAMP_SLOW, "wolniejsza jazda (tramwaj się porusza)")])
     if PACE:
-        keys = [(RAMP_SPEED, "prędkość: od 5 km/h i mniej do 40 km/h i więcej")]
+        keys = [(RAMP_SPEED, "prędkość: od 5 km/h i mniej do 50 km/h")]
     swatches, swatch_art = [], []
     for j, (ramp, lab) in enumerate(keys):
         y = ty - 0.073 - j * 0.0165

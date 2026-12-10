@@ -422,7 +422,8 @@ spotlight, magma, plasma, viridis, coral-teal, mint-coral, rdylbu-light, magma-b
 light blue), magma-blue2 (via lilac), magma-blue3 (lightness rising steadily L* 3 -> 95, six blue steps 23-40 km/h, lighter than
 the background L* 82.7 from ~31 km/h; magma-blue crossed at ~28 but its pale blush at 35 km/h was lighter than its
 blue end) (default rdylbu = heavy dark blue). 9.12 8:00 median pace 9 s/100 m = 40 km/h: half the network sits at the
-top of the 5-40 km/h scale.
+top of the 5-40 km/h scale -> scale now 5-50 km/h. `lin-<pal>` (rocket, magma, mako, navy, cividis, viridis): lightness
+LINEAR in speed, L* 5 (slowest, near-black) -> 70 (fastest, still darker than the background L* 82.7), LCh hue paths.
 
 Why not the bus method: trams lose time to signals and restrictions ALL DAY, so "speed vs the stretch's fastest
 hours" would normalise Most Gdański away. Reference = perfect LOCAL conditions: the ideal run of `slow_running.py`
