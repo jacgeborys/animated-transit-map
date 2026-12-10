@@ -77,7 +77,21 @@ STYLES = {"now": dict(w=0.30, knee=0, cap=12, per_band=True, net="#3f403d", net_
           # proportional: width linear in s/100 m -> band AREA = seconds one tram loses on the stretch
           "lin": dict(w=0.22, knee=0, cap=40, per_band=False, net="#ffffff", net_lw=1.0, gap=0.5),
           # TA_METRIC=pace: width linear in s per 100 m of travel -> band AREA = time one tram takes for the stretch
-          "pace": dict(w=0.15, knee=0, cap=30, per_band=False, net="#ffffff", net_lw=1.0, gap=0.5)}
+          "pace": dict(w=0.15, knee=0, cap=30, per_band=False, net="#ffffff", net_lw=1.0, gap=0.5, pw="pace"),
+          # speed-map variants (TA_METRIC=pace, --styles pace,speed,flat,flat2,freq); colour = speed in all
+          "speed": dict(w=0.12, knee=0, cap=30, per_band=False, net="#ffffff", net_lw=1.0, gap=0.5, pw="speed"),
+          "flat": dict(w=2.0, knee=0, cap=30, per_band=False, net="#ffffff", net_lw=1.0, gap=0.5, pw="flat"),
+          "flat2": dict(w=2.4, knee=0, cap=30, per_band=False, net="none", net_lw=0, gap=0.15, pw="flat"),
+          "freq": dict(w=0.12, knee=0, cap=30, per_band=False, net="#ffffff", net_lw=1.0, gap=0.5, pw="freq")}
+# legend per speed-map variant: title, explanation, width-key values, unit
+PACE_TXT = {"pace": ("Czas przejazdu 100 m, na każdy tramwaj", "grubość = sekundy na 100 m; z postojami na światłach\n"
+                     "i w korku, bez postoju na przystankach.\n", (10, 30, 60), "s"),
+            "speed": ("Prędkość tramwajów", "grubość i kolor = prędkość (km/h); z postojami na\n"
+                      "światłach i w korku, bez postoju na przystankach.\n", (10, 25, 40), "km/h"),
+            "flat": ("Prędkość tramwajów", "kolor = prędkość (km/h); z postojami na światłach\n"
+                     "i w korku, bez postoju na przystankach.\n", (), ""),
+            "freq": ("Prędkość i liczba tramwajów", "kolor = prędkość; grubość = tramwajów na godzinę;\n"
+                     "z postojami na światłach, bez postoju na przystankach.\n", (10, 25, 50), "/h")}
 # TA_METRIC (10.12): "loss" = time lost vs the ideal run (default); "pace" = how long a tram takes per 100 m (all
 # time except standing at platforms - dwell is passengers, not traffic), coloured by the speed it implies
 METRIC = os.environ.get("TA_METRIC", "loss")
@@ -394,7 +408,7 @@ def frames(tabs, mins):
     slow = hold(np.where(meas & (DV >= MIN_VALID_SHARE * Dp), 100 * LW / np.maximum(DV, 1e-9), np.nan))
     if PACE:                                    # s per 100 m of travel: moving + standing outside platforms
         pace = hold(np.where(meas, 100 * (TM + LS) / np.maximum(D, NB * CELL), np.nan))
-        return pace, np.zeros_like(pace), mins[f]
+        return pace, hold(np.where(meas, NB * 60, np.nan)), mins[f]     # 2nd slot: trams/hour (freq variant)
     return stop, slow, mins[f]
 
 
@@ -476,9 +490,9 @@ def main():
                                                      edgecolor="none", zorder=8))
     tx, ty = lx + 0.015, ly + lh_ - 0.013
     kw = dict(color=INK2, va="top", zorder=9, transform=fig.transFigure)
-    fig.text(tx, ty, "Czas przejazdu 100 m, na każdy tramwaj" if PACE else "Sekundy straty na 100 m, na każdy tramwaj",
-             fontsize=8.2, fontweight=700, **dict(kw, color=INK))
-    fig.text(tx, ty - 0.017, ("z postojami na światłach i w korku, bez postoju\nna przystankach; kolor = prędkość.\n"
+    t_title = fig.text(tx, ty, "Czas przejazdu 100 m, na każdy tramwaj" if PACE else "Sekundy straty na 100 m, na każdy tramwaj",
+                       fontsize=8.2, fontweight=700, **dict(kw, color=INK))
+    t_expl = fig.text(tx, ty - 0.017, ("z postojami na światłach i w korku, bez postoju\nna przystankach; kolor = prędkość.\n"
                               if PACE else "wobec idealnego przejazdu: 50 km/h z uwzględnieniem\nłuków, rozjazdów i "
                               "hamowania na przystankach.\n") + "Każdy kierunek po prawej stronie toru.",
              fontsize=7.3, linespacing=1.25, **kw)
@@ -501,7 +515,7 @@ def main():
         x = tx + j * 0.075
         wkeys.append((nn, fig.add_artist(plt.Line2D([x, x + 0.03], [yk, yk], lw=1, color="#5d5e5a", zorder=9,
                                                     solid_capstyle="butt", transform=fig.transFigure))))
-        fig.text(x + 0.035, yk, f"{nn} s", fontsize=7.6, **dict(kw, va="center"))
+        wkeys[-1] = wkeys[-1] + (fig.text(x + 0.035, yk, f"{nn} s", fontsize=7.6, **dict(kw, va="center")),)
     if len(water):
         water.plot(ax=ax, color=A_WATER, linewidth=0, zorder=1)
     for h, c in BA.draw_roads(ax, bounds).items():
@@ -521,7 +535,17 @@ def main():
     def apply_style(name):
         st.clear(); st.update(STYLES[name])
         lc_net.set_color(st["net"]); lc_net.set_linewidth(st["net_lw"] * max(sc, 0.8))
-        for nn, ln in wkeys:
+        pw = st.get("pw")
+        if PACE and pw in PACE_TXT or pw == "flat":
+            ttl_, expl_, vals_, unit_ = PACE_TXT["flat" if pw == "flat" else pw]
+            t_title.set_text(ttl_); t_expl.set_text(expl_ + "Każdy kierunek po prawej stronie toru.")
+            for j_, (nn, ln, tx_) in enumerate(wkeys):
+                show = j_ < len(vals_)
+                ln.set_visible(show); tx_.set_visible(show)
+                if show:
+                    ln.set_linewidth(float(band_w(vals_[j_], st)) * wk * sc); tx_.set_text(f"{vals_[j_]} {unit_}")
+            return
+        for nn, ln, _ in wkeys:
             ln.set_linewidth(float(band_w(nn, st)) * wk * sc)
 
     apply_style(styles[0])
@@ -571,7 +595,18 @@ def main():
         vs = geo["M_slow"] @ S_SLOW[:, i].astype(np.float32)                            # s/100 m per point, smoothed along track
         vr = geo["M_stop"] @ S_STOP[:, i].astype(np.float32)
         if PACE:                                # one band: pace, smoothed symmetrically along the track
-            vr, vs = geo["M_slow"] @ S_STOP[:, i].astype(np.float32), np.zeros_like(vs)
+            pace_p = geo["M_slow"] @ S_STOP[:, i].astype(np.float32)
+            has_p = pace_p > 0.5
+            pw = st.get("pw", "pace")
+            if pw == "speed":                   # width = speed (fast sections thick)
+                vr = np.where(has_p, 360 / np.maximum(pace_p, 1e-3), 0)
+            elif pw == "flat":                  # constant width: just coloured lines
+                vr = has_p.astype(np.float32)
+            elif pw == "freq":                  # width = trams per hour
+                vr = np.where(has_p, geo["M_slow"] @ S_SLOW[:, i].astype(np.float32), 0)
+            else:                               # width = time per 100 m (slow sections thick)
+                vr = pace_p
+            vs = np.zeros_like(vs)
         elif SPLIT == "one":                    # one colour: the whole loss in the red band
             vr, vs = np.clip(vr, 0, None) + np.clip(vs, 0, None), np.zeros_like(vs)
         if st["per_band"]:
@@ -587,7 +622,7 @@ def main():
         col_s = RAMP_SLOW(NORM_SLOW(np.bincount(pc_id, vs, npc) / npt))
         col_r = RAMP_STOP(NORM_STOP(np.bincount(pc_id, vr, npc) / npt))
         if PACE:                                # colour = speed implied by the piece's mean pace
-            col_r = RAMP_SPEED(NORM_SPEED(360 / np.maximum(np.bincount(pc_id, vr, npc) / npt, 1e-3)))
+            col_r = RAMP_SPEED(NORM_SPEED(360 / np.maximum(np.bincount(pc_id, pace_p, npc) / npt, 1e-3)))
         # biggest bands first (underneath): a thin crossing band stays visible on top of a junction bulge;
         # each piece = its blue band then its red band, one collection so the order holds across both colours
         verts, cols = [], []

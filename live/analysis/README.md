@@ -414,6 +414,9 @@ platform dwell left out), linear 0.15 pt -> band area = time one tram takes for 
 on a diverging RdYlBu scale (red <= 5 km/h, pale yellow ~20, blue >= 40); bottom strip = city-wide mean speed
 without dwell (~22 km/h on 9.12). Files `tram_still_<date>_pace_<view>_HHMM.png`, `tramwaje_<date>_predkosc_<view>.mp4`.
 Bands are per tram, not weighted by frequency (a busy and a quiet line with the same delay look alike).
+Speed-map variants (`TA_METRIC=pace --styles pace,speed,flat,flat2,freq`, colour = speed in all): `pace` width = s per
+100 m (slow thick), `speed` width = km/h (fast outer sections thick), `flat` constant 2 pt band beside the white track,
+`flat2` the same without the white centreline (plain coloured lines), `freq` width = trams per hour.
 
 Why not the bus method: trams lose time to signals and restrictions ALL DAY, so "speed vs the stretch's fastest
 hours" would normalise Most Gdański away. Reference = perfect LOCAL conditions: the ideal run of `slow_running.py`
