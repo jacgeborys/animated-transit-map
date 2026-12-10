@@ -27,6 +27,7 @@ Usage:  py -3.11 live/analysis/tram_anim.py --view centre|mid|city [--stills 8:0
 
 import argparse
 import gc
+import os
 
 import numpy as np
 import pandas as pd
@@ -53,6 +54,15 @@ MIN_TRAMS_H = 3                # smoothed trams/hour needed to MEASURE a cell (b
 STOP_BEFORE, STOP_AFTER = 50, 100   # no slow-rolling measure around platforms (GPS smear, see docstring)
 HALT_KMH = 8                   # line interval slower than this = contains a stop / crawl (red; was 12 until 10.12)
 RUN_HALT_KMH = 5               # ... slower than this = a (near) stand-still: the run ideal brakes / pulls away there
+# how lost time is split (TA_SPLIT, 10.12 trial):
+#   model  - the rules above (halts < HALT_KMH, run ideal brakes around stand-stills, near-side platform red)
+#   obsN   - OBSERVED only: red = GPS shows the tram standing (< N m between two fixes ~10 s apart) outside a
+#            platform; blue = all other lost time vs the static ideal. No thresholds on speed, no braking
+#            attribution, no near-side estimate. A stop shorter than the fix interval reads as slow movement.
+#   one    - obs5 total drawn in ONE colour (no cause split)
+SPLIT = os.environ.get("TA_SPLIT", "model")
+OBS = SPLIT != "model"
+STAND_M = 5.0 if SPLIT == "one" else (float(SPLIT[3:]) if SPLIT.startswith("obs") else None)
 INCIDENT_S = 8 * 60            # stand-still episodes longer than this = incidents, not drawn
 NEARSIDE_BACK_M = 30           # near-side platform red drawn this far before the junction's first signal
 MIN_VALID_SHARE = 0.25         # slow rolling needs this share of the cell's distance outside platform zones
@@ -130,6 +140,8 @@ def prepare(lines=None):
     ivall = pd.read_parquet(C.CACHE / f"intervals_{C.DATE}.parquet",
                             columns=["trip_id", "t0", "dt", "m", "dm", "kmh", "stand", "zone", "anomaly", "episode"])
     ivall = ivall[~ivall.anomaly & (ivall.kmh <= MAX_KMH)].join(obs.set_index("trip_id").shape_id, on="trip_id")
+    if OBS:                                     # standing = the tram did not move (beyond GPS jitter) between fixes
+        ivall["stand"] = ivall.dm.to_numpy() < STAND_M
     ns = pd.read_parquet(C.CACHE / f"net_samples_{C.DATE}.parquet", columns=["shape_id", "m", "x", "y", "heading", "street"])
     ns = ns[ns.shape_id.isin(set(obs.shape_id))].sort_values(["shape_id", "m"]).reset_index(drop=True)
     hs = (np.floor(((ns.heading.to_numpy() + 22.5) % 360) / 45)).astype(np.int64)
@@ -181,6 +193,8 @@ def prepare(lines=None):
     # creeping through a junction (Marszałkowska x Senatorska, 12-15 km/h) dragged ~100 m of braking + pulling
     # away into red on either side, though no tram stopped there (10.12)
     halts = ivall[(ivall.stand | (ivall.kmh < RUN_HALT_KMH)) & (ivall.zone == "line") & ivall.shape_id.notna()]
+    if OBS:
+        halts = halts.iloc[:0]                  # no braking / pulling-away attribution
     skey = np.sort(halts.tc.to_numpy() * 1e6 + halts.m.to_numpy())
 
     # moving intervals -> 10 m pieces (as bus_anim.expand) + static and run ideal per piece
@@ -200,8 +214,9 @@ def prepare(lines=None):
     trip = iv.tc.to_numpy()[rep]
     p_val = VALID[row]
     p_id = np.where(p_val, np.nan_to_num(IDL[row]) * p_dm / 10, 0).astype(np.float32)
-    p_halt = ((iv.kmh.to_numpy() < HALT_KMH) & (iv.zone.to_numpy() == "line"))[rep]
+    p_halt = ((iv.kmh.to_numpy() < (0 if OBS else HALT_KMH)) & (iv.zone.to_numpy() == "line"))[rep]
     del rep, off, scr, a0, n
+    skey = skey if len(skey) else np.array([-1e18])            # obs: no halts -> run ideal = static ideal
     pk = trip * 1e6 + ns.m.to_numpy()[row] + 5
     i = np.searchsorted(skey, pk)
     ia, ib = np.minimum(i, len(skey) - 1), np.maximum(i - 1, 0)
@@ -266,7 +281,8 @@ def prepare(lines=None):
     nk = np.where(r >= 0, kidx(ckey[np.maximum(r, 0)]), -1)
     rep, mi, sec = spread_minutes((nr.t_lo - nr.hidden_s).to_numpy(), nr.hidden_s.to_numpy(), mins)
     okm = (nk[rep] >= 0) & (mi >= 0) & (mi < nm)
-    add_flat(tabs["LS"], nk[rep][okm].astype(np.int64) * nm + mi[okm], sec[okm])
+    if not OBS:                                 # near-side red is an estimate, not an observation
+        add_flat(tabs["LS"], nk[rep][okm].astype(np.int64) * nm + mi[okm], sec[okm])
     print(f"near-side platform red: {nr.hidden_s.sum() / 3600:.0f} tram-h")
 
     strip = (tabs["LS"].sum(0), tabs["LW"].sum(0))                         # city-wide, own cells, before pooling
@@ -435,8 +451,12 @@ def main():
     fig.text(tx, ty, "Sekundy straty na 100 m, na każdy tramwaj", fontsize=8.2, fontweight=700, **dict(kw, color=INK))
     fig.text(tx, ty - 0.017, "wobec idealnego przejazdu: 50 km/h z uwzględnieniem\nłuków, rozjazdów i hamowania "
              "na przystankach.\nKażdy kierunek po prawej stronie toru.", fontsize=7.3, linespacing=1.25, **kw)
-    for j, (ramp, lab) in enumerate([(RAMP_STOP, "zatrzymania: czerwone światła, hamowanie i ruszanie"),
-                                     (RAMP_SLOW, "wolna jazda: ograniczenia prędkości, wleczenie się")]):
+    keys = {"model": [(RAMP_STOP, "zatrzymania: czerwone światła, hamowanie i ruszanie"),
+                      (RAMP_SLOW, "wolna jazda: ograniczenia prędkości, wleczenie się")],
+            "one": [(RAMP_STOP, "strata czasu: im grubiej i ciemniej, tym więcej")]}
+    keys = keys.get(SPLIT, [(RAMP_STOP, "postój poza przystankiem (GPS: tramwaj stoi)"),
+                            (RAMP_SLOW, "wolniejsza jazda (tramwaj się porusza)")])
+    for j, (ramp, lab) in enumerate(keys):
         y = ty - 0.073 - j * 0.0165
         for q in range(4):                                                  # light -> deep swatch
             fig.add_artist(plt.Line2D([tx + q * 0.009, tx + 0.009 + q * 0.009], [y, y], lw=5, color=ramp(q / 3),
@@ -487,8 +507,11 @@ def main():
 
     sx = fig.add_axes([0.07, 0.044, 0.88, 0.05])
     tt = fmins / 60
-    sx.stackplot(tt, st_slow, st_stop, colors=["#8fb0ee", "#f08a8e"], lw=0)
-    sx.plot(tt, st_slow, color=COL_SLOW, lw=1.1)
+    if SPLIT == "one":
+        sx.fill_between(tt, st_slow + st_stop, color="#f08a8e", lw=0)
+    else:
+        sx.stackplot(tt, st_slow, st_stop, colors=["#8fb0ee", "#f08a8e"], lw=0)
+        sx.plot(tt, st_slow, color=COL_SLOW, lw=1.1)
     sx.plot(tt, st_slow + st_stop, color=COL_STOP, lw=1.1)
     cur = sx.axvline(T0 / 60, color=INK, lw=1.2)
     sx.set_xlim(T0 / 60, T1 / 60); sx.set_ylim(0, (st_stop + st_slow).max() * 1.15)
@@ -497,7 +520,9 @@ def main():
     for s in sx.spines.values():
         s.set_visible(False)
     sx.grid(axis="y", color=A_RULE, lw=0.5); sx.set_facecolor(A_BG)
-    sx.set_title((f"Linie {', '.join(glines)}" if a.group else "Cała sieć") + ": ile tramwajów naraz traci czas (czerwone: zatrzymania, niebieskie: wolna jazda)",
+    sub = {"model": " (czerwone: zatrzymania, niebieskie: wolna jazda)", "one": ""}.get(
+        SPLIT, " (czerwone: postój poza przystankiem, niebieskie: wolniejsza jazda)")
+    sx.set_title((f"Linie {', '.join(glines)}" if a.group else "Cała sieć") + ": ile tramwajów naraz traci czas" + sub,
                  fontsize=8, color=INK2, loc="left", pad=3)
     fig.text(0.05, 0.006, "Dane: GPS tramwajów ZTM, rozkład GTFS (mkuran.pl), OpenStreetMap · " + C.day_label() + " · "
              "bez awarii > 8 min", fontsize=7.4, color="#5d5e5a", va="bottom")
@@ -507,6 +532,8 @@ def main():
     def draw(i):
         vs = geo["M_slow"] @ S_SLOW[:, i].astype(np.float32)                            # s/100 m per point, smoothed along track
         vr = geo["M_stop"] @ S_STOP[:, i].astype(np.float32)
+        if SPLIT == "one":                      # one colour: the whole loss in the red band
+            vr, vs = np.clip(vr, 0, None) + np.clip(vs, 0, None), np.zeros_like(vs)
         if st["per_band"]:
             ws, wr = band_w(vs, st) * wk * sc, band_w(vr, st) * wk * sc
         else:                                   # knee on the TOTAL loss, split red / blue in proportion
@@ -545,6 +572,7 @@ def main():
                 apply_style(sn)
                 draw(int(np.flatnonzero(fmins == h * 60 + mm)[0]))
                 stag = f"_{sn}" if a.styles else ""
+                stag += f"_{SPLIT}" if "TA_SPLIT" in os.environ else ""
                 fo = outdir / f"tram_still_{C.DATE}_{tag}{a.view}{stag}_{h:02d}{mm:02d}.png"
                 fig.savefig(fo, dpi=135, facecolor=A_BG); print("  ", fo.name)
         return

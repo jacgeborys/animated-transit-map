@@ -396,6 +396,11 @@ braking / pulling away of the run ideal, which now brakes only around real (near
 5 km/h; before every < 12 km/h interval did). Marszałkowska Pl. Bankowy -> Królewska (no stop, gentle curves: ideal
 34-42 km/h, real 25-30, creeping 12-15 km/h past the Senatorska / Pl. Bankowy junction) was drawn mostly red although
 trams barely stand there (~3 s/tram); now mostly blue. City-wide 9.12: red 175 -> 106 tram-h/day, blue 207 -> 277.
+**`TA_SPLIT` trial (10.12):** `model` (default, rules above) | `obsN` = observed only: red = GPS shows the tram standing
+(< N m between fixes ~10 s apart) outside a platform, blue = all other loss vs the static ideal, no speed thresholds,
+no braking attribution, no near-side estimate | `one` = obs5 total in one colour. 9.12 totals (tram-h/day): model
+red ~820 (425 standing + 106 crawl/braking + ~290 near-side estimate) / blue 277; obs15 420 / 385; obs5 323 / 438;
+one 761. Stills `tram_still_<date>_<view>_<split>_HHMM.png`.
 
 Why not the bus method: trams lose time to signals and restrictions ALL DAY, so "speed vs the stretch's fastest
 hours" would normalise Most Gdański away. Reference = perfect LOCAL conditions: the ideal run of `slow_running.py`
