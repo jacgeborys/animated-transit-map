@@ -656,7 +656,8 @@ def main():
     ap.add_argument("--stills", default="")
     ap.add_argument("--bgs", default="", help="stills only: background variants to compare, e.g. none,parks,parks+bld")
     ap.add_argument("--pals", default="", help="stills only: palettes to compare, e.g. now,bright,hot (PALETTES)")
-    ap.add_argument("--workers", type=int, default=1, help="video: render in N parallel processes (frame blocks)")
+    ap.add_argument("--workers", type=int, default=0, help="video: 0 = parallel, workers sized dynamically from free "
+                                                           "RAM / CPUs; N = at most N; 1 = single process")
     ap.add_argument("--part", default="", help="internal: K/N = render block K of N from the saved frame state; "
                                                "prep = only compute + save that state")
     a = ap.parse_args()
@@ -665,7 +666,7 @@ def main():
     assert C.MODE == "bus", "run with TA_MODE=bus (trams: tram_anim.py)"
 
     state_f = C.CACHE / f"anim_state_{C.DATE}_{T1}.pkl"
-    if a.workers > 1 and not a.stills and not a.part:
+    if a.workers != 1 and not a.stills and not a.part:
         return run_parallel(a, state_f)          # light parent: never holds the data itself
     if a.part == "prep":
         with open(state_f, "wb") as fh:
@@ -679,45 +680,79 @@ def main():
     _render(a, bgs, pals, segs, idx, R, NBH, fmins, CL, SCHH, stuck_f, W)
 
 
+PAR_BLOCKS, PAR_STAGGER = 20, 10                     # frame blocks (~55 frames each for 5-23 h); s between starts
+PAR_RESERVE, PAR_PANIC = 1.5e9, 0.8e9                # RAM kept free when starting a worker / requeue below this
+
+
 def run_parallel(a, state_f):
-    """Video in N processes: frame state pickled once, each worker renders a contiguous block of frames to its own
-    mp4 (same encoder settings), then the parts are joined without re-encoding (ffmpeg concat, -c copy).
-    The state is computed in its own process ('--part prep', ~5 GB peak, gone before the workers start - 10.12 the
-    parent kept it AND 6 workers loaded it: out of memory) and kept in _cache (anim_state_<date>_<T1>.pkl, ~0.4 GB)
-    for re-renders; rebuilt when older than the intervals cache or this script. Workers capped by free RAM."""
+    """Video in parallel worker processes, sized DYNAMICALLY from what is observed (10.12):
+    the frames are cut into ~PAR_BLOCKS contiguous blocks; one worker per block (renders it to its own mp4 with the same
+    encoder settings), parts joined without re-encoding (ffmpeg concat, -c copy). A new worker starts only when
+      free RAM - (what running workers will still grow to) >= PAR_RESERVE + per-worker peak,
+    the peak being the largest worker RSS seen so far (1.8 GB until measured); at most cpu-2 at once, one start per
+    PAR_STAGGER s so each new worker's memory shows up before the next decision. Free RAM < PAR_PANIC -> the newest
+    worker is killed and its block requeued.
+    The frame state is computed in its own process ('--part prep', ~5 GB peak, gone before workers start - the first
+    try kept it in the parent while 6 workers loaded it: out of memory) and kept in _cache
+    (anim_state_<date>_<T1>.pkl, ~0.4 GB) for re-renders; rebuilt when older than the intervals cache or this script."""
+    import psutil
     src = [C.CACHE / f"intervals_{C.DATE}.parquet", Path(__file__)]
     if not state_f.exists() or state_f.stat().st_mtime < max(q.stat().st_mtime for q in src):
         print("computing frame state ...", flush=True)
         subprocess.run([sys.executable, __file__, "--view", a.view, "--part", "prep"], check=True)
     else:
-        print("reusing", state_f.name)
+        print("reusing", state_f.name, flush=True)
     outdir = C.OUT / "anim"
     outdir.mkdir(parents=True, exist_ok=True)
-    n = max(1, min(a.workers, int(avail_bytes() / 1.8e9)))
-    if n < a.workers:
-        print(f"free RAM allows {n} worker(s), not {a.workers}")
-    t0 = time.time()
-    procs = []
-    for k in range(n):
-        log = open(outdir / f"_part_{C.DATE}_{a.view}{SUFFIX}_{k:02d}.log", "w")
-        procs.append((subprocess.Popen([sys.executable, __file__, "--view", a.view, "--part", f"{k}/{n}"],
-                                       stdout=log, stderr=subprocess.STDOUT), log))
-    rc = [pr.wait() for pr, _ in procs]
-    for _, log in procs:
-        log.close()
-    bad = [k for k, r in enumerate(rc) if r != 0]
-    parts = [outdir / f"_part_{C.DATE}_{a.view}{SUFFIX}_{k:02d}.mp4" for k in range(n)]
-    if bad:
-        raise SystemExit(f"worker(s) {bad} failed - see {outdir}\\_part_*.log")
+    nb = PAR_BLOCKS
+    max_w = a.workers if a.workers > 1 else max(1, (os.cpu_count() or 4) - 2)
+    part = lambda k: outdir / f"_part_{C.DATE}_{a.view}{SUFFIX}_{k:02d}.mp4"
+    todo, running, done = list(range(nb)), {}, set()       # running: block -> (Popen, log, psutil.Process, start)
+    peak, last_start, top, t0 = 1.8e9, 0.0, 0, time.time()
+
+    def rss(pp):
+        try:
+            return pp.memory_info().rss
+        except psutil.Error:
+            return 0
+
+    while todo or running:
+        for k, (pr, log, pp, _) in list(running.items()):
+            peak = max(peak, rss(pp))
+            if pr.poll() is not None:
+                log.close(); del running[k]
+                if pr.returncode != 0:
+                    raise SystemExit(f"block {k} failed - see {part(k).with_suffix('.log')}")
+                done.add(k)
+                print(f"  block {k:02d} done ({len(done)}/{nb}, {(time.time() - t0) / 60:.1f} min)", flush=True)
+        free = psutil.virtual_memory().available
+        if free < PAR_PANIC and len(running) > 1:              # too tight: give back the newest worker's memory
+            k = max(running, key=lambda k_: running[k_][3])
+            pr, log, _, _ = running.pop(k)
+            pr.kill(); pr.wait(); log.close(); todo.insert(0, k)
+            print(f"  low RAM ({free / 1e9:.1f} GB): block {k:02d} requeued, peak/worker {peak / 1e9:.1f} GB", flush=True)
+        growing = sum(max(peak - rss(v[2]), 0) for v in running.values())
+        if (todo and len(running) < max_w and time.time() - last_start >= PAR_STAGGER
+                and free - growing >= PAR_RESERVE + peak):
+            k = todo.pop(0)
+            log = open(part(k).with_suffix(".log"), "w")
+            pr = subprocess.Popen([sys.executable, __file__, "--view", a.view, "--part", f"{k}/{nb}"],
+                                  stdout=log, stderr=subprocess.STDOUT)
+            running[k] = (pr, log, psutil.Process(pr.pid), time.time())
+            last_start = time.time()
+            top = max(top, len(running))
+        time.sleep(1)
     lst = outdir / f"_parts_{C.DATE}_{a.view}{SUFFIX}.txt"
-    lst.write_text("".join(f"file '{q.name}'\n" for q in parts), encoding="utf-8")
+    lst.write_text("".join(f"file '{part(k).name}'\n" for k in range(nb)), encoding="utf-8")
     out = outdir / f"autobusy_korki_{C.DATE}_{a.view}{SUFFIX}.mp4"
     subprocess.run([FFMPEG, "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", str(lst), "-c", "copy",
                     str(out)], check=True)
-    for q in parts + [lst] + [q.with_suffix(".log") for q in parts]:
-        q.unlink(missing_ok=True)
+    for k in range(nb):
+        part(k).unlink(missing_ok=True); part(k).with_suffix(".log").unlink(missing_ok=True)
+    lst.unlink(missing_ok=True)
     nfr = len(range(T0, T1 + 1, STEP_MIN))
-    print("wrote", out, f"({nfr} frames, {nfr / FPS:.0f} s; {n} workers, {(time.time() - t0) / 60:.1f} min)")
+    print("wrote", out, f"({nfr} frames, {nfr / FPS:.0f} s; up to {top} workers at once, "
+                        f"peak {peak / 1e9:.1f} GB each, {(time.time() - t0) / 60:.1f} min)")
 
 
 def compute():
