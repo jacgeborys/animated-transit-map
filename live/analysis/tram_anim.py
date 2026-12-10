@@ -465,7 +465,8 @@ def main():
     ap.add_argument("--group", default=None, choices=GROUPS)
     ap.add_argument("--styles", default="", help="stills only: band styles to compare, e.g. now,spot (STYLES)")
     a = ap.parse_args()
-    styles = a.styles.split(",") if a.styles else ["pace" if PACE else STYLE]
+    # speed map default (10.12): width = speed, inferno with lightness linear L* 5 -> 79, light outline
+    styles = a.styles.split(",") if a.styles else ["speed-rich-inferno" if PACE else STYLE]
     st = dict(STYLES[styles[0]])
     assert C.MODE == "tram", "tram mode only (unset TA_MODE)"
 
@@ -622,13 +623,13 @@ def main():
     if PACE:                                    # city-wide mean speed without platform dwell
         sp_ = 3.6 * np.convolve(d_tot, k15, mode="same")[f] / np.maximum(np.convolve(t_tot + sl_tot, k15, mode="same")[f], 1)
         st_stop, st_slow = sp_, np.zeros_like(sp_)
-        sx.fill_between(tt, sp_, color="#b5d8e6", lw=0)
+        sx.fill_between(tt, sp_, color=SPEED_PALS["rich-inferno"](0.92), lw=0)
     elif SPLIT == "one":
         sx.fill_between(tt, st_slow + st_stop, color="#f08a8e", lw=0)
     else:
         sx.stackplot(tt, st_slow, st_stop, colors=["#8fb0ee", "#f08a8e"], lw=0)
         sx.plot(tt, st_slow, color=COL_SLOW, lw=1.1)
-    sx.plot(tt, st_slow + st_stop, color="#2c6aae" if PACE else COL_STOP, lw=1.1)
+    sx.plot(tt, st_slow + st_stop, color=SPEED_PALS["rich-inferno"](0.45) if PACE else COL_STOP, lw=1.1)
     cur = sx.axvline(T0 / 60, color=INK, lw=1.2)
     sx.set_xlim(T0 / 60, T1 / 60); sx.set_ylim(0, (st_stop + st_slow).max() * 1.15)
     sx.set_xticks(range(6, 24, 2)); sx.set_xticklabels([f"{h}:00" for h in range(6, 24, 2)], fontsize=7.5)
