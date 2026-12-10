@@ -401,6 +401,12 @@ trams barely stand there (~3 s/tram); now mostly blue. City-wide 9.12: red 175 -
 no braking attribution, no near-side estimate | `one` = obs5 total in one colour. 9.12 totals (tram-h/day): model
 red ~820 (425 standing + 106 crawl/braking + ~290 near-side estimate) / blue 277; obs15 420 / 385; obs5 323 / 438;
 one 761. Stills `tram_still_<date>_<view>_<split>_HHMM.png`. Clock in fixed character slots (`bus_anim.fixed_clock`). Labels: Most Gdański, viaduct, Rondo Dmowskiego (NE of the junction, off the tracks); Puławska x Rakowiecka dropped.
+**Termini (10.12):** bulges at loops were artifacts. (1) Loss per 100 m divided by the distance trams MOVED in the
+cell - a loop cell trams only clip or stand in has almost none (Nowe Bemowo 279 s/100 m from 1.4 h/day): now divided
+by at least one cell length (40 m) per tram passing. (2) Layover queues 150-400 m from the loop (Banacha 6 tram-h/day)
+sat outside `C.TERMINUS_M` 150: the animation treats each trip's first / last `TERMINUS_ANIM_M` 400 m as terminus.
+What remains is real: Banacha = the Grójecka x Banacha / Bitwy Warszawskiej junction 250-550 m NW of the loop
+(through lines 9, 15, 1 stand ~55 s per trip); Nowe Bemowo = the junction next to the loop (lines 26, 28).
 
 Why not the bus method: trams lose time to signals and restrictions ALL DAY, so "speed vs the stretch's fastest
 hours" would normalise Most Gdański away. Reference = perfect LOCAL conditions: the ideal run of `slow_running.py`

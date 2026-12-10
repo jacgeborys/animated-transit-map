@@ -64,6 +64,8 @@ SPLIT = os.environ.get("TA_SPLIT", "obs15")          # obs15 chosen 10.12
 OBS = SPLIT != "model"
 STAND_M = 5.0 if SPLIT == "one" else (float(SPLIT[3:]) if SPLIT.startswith("obs") else None)
 INCIDENT_S = 8 * 60            # stand-still episodes longer than this = incidents, not drawn
+TERMINUS_ANIM_M = 400          # first / last 400 m of a trip = terminus (C.TERMINUS_M 150 left layover queues for
+                               # the loop 150-400 m out as red bulges: Banacha 6 tram-h/day; 10.12)
 NEARSIDE_BACK_M = 30           # near-side platform red drawn this far before the junction's first signal
 MIN_VALID_SHARE = 0.25         # slow rolling needs this share of the cell's distance outside platform zones
 # band width styles (--styles to compare in stills). "now" = linear 0.30 pt per s/100 m per band, dark track.
@@ -140,6 +142,12 @@ def prepare(lines=None):
     ivall = pd.read_parquet(C.CACHE / f"intervals_{C.DATE}.parquet",
                             columns=["trip_id", "t0", "dt", "m", "dm", "kmh", "stand", "zone", "anomaly", "episode"])
     ivall = ivall[~ivall.anomaly & (ivall.kmh <= MAX_KMH)].join(obs.set_index("trip_id").shape_id, on="trip_id")
+    # near a loop GPS cannot tell layover / regulation from delay: treat the trip's first / last TERMINUS_ANIM_M as
+    # terminus (neither standing nor slow rolling drawn there)
+    se = st.groupby("trip_id").m.agg(["min", "max"])
+    m0_, m1_ = ivall.trip_id.map(se["min"]).to_numpy(), ivall.trip_id.map(se["max"]).to_numpy()
+    near_end = (ivall.m.to_numpy() <= m0_ + TERMINUS_ANIM_M) | (ivall.m.to_numpy() >= m1_ - TERMINUS_ANIM_M)
+    ivall.loc[near_end, "zone"] = "terminus"
     if OBS:                                     # standing = the tram did not move (beyond GPS jitter) between fixes
         ivall["stand"] = ivall.dm.to_numpy() < STAND_M
     ns = pd.read_parquet(C.CACHE / f"net_samples_{C.DATE}.parquet", columns=["shape_id", "m", "x", "y", "heading", "street"])
@@ -367,7 +375,9 @@ def frames(tabs, mins):
     D, Dp, DV, LS, LW, NB = (sm(tabs[n])[:, f] for n in ("D", "Dp", "DV", "LS", "LW", "NB"))
     meas = (NB * 60 >= MIN_TRAMS_H) & (D > 0)
     hold = lambda A: pd.DataFrame(A.T).ffill(limit=HOLD_MIN).fillna(0).to_numpy().T.clip(0).astype(np.float16)
-    stop = hold(np.where(meas, 100 * LS / np.maximum(D, 1e-9), np.nan))
+    # per 100 m of track: at least one full cell per tram - a loop cell trams only clip (or stand in) has almost no
+    # moving distance, and LS / D exploded there (Nowe Bemowo 279 s/100 m from 1.4 h/day of standing; 10.12)
+    stop = hold(np.where(meas, 100 * LS / np.maximum(D, NB * CELL), np.nan))
     slow = hold(np.where(meas & (DV >= MIN_VALID_SHARE * Dp), 100 * LW / np.maximum(DV, 1e-9), np.nan))
     return stop, slow, mins[f]
 
