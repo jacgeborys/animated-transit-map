@@ -18,6 +18,10 @@ import argparse
 import gc
 import os
 import json
+import pickle
+import subprocess
+import sys
+import time
 from pathlib import Path
 
 import numpy as np
@@ -652,11 +656,72 @@ def main():
     ap.add_argument("--stills", default="")
     ap.add_argument("--bgs", default="", help="stills only: background variants to compare, e.g. none,parks,parks+bld")
     ap.add_argument("--pals", default="", help="stills only: palettes to compare, e.g. now,bright,hot (PALETTES)")
+    ap.add_argument("--workers", type=int, default=1, help="video: render in N parallel processes (frame blocks)")
+    ap.add_argument("--part", default="", help="internal: K/N = render block K of N from the saved frame state; "
+                                               "prep = only compute + save that state")
     a = ap.parse_args()
     bgs = a.bgs.split(",") if a.bgs else [BG_MODE]
     pals = a.pals.split(",") if a.pals else [PAL]
     assert C.MODE == "bus", "run with TA_MODE=bus (trams: tram_anim.py)"
 
+    state_f = C.CACHE / f"anim_state_{C.DATE}_{T1}.pkl"
+    if a.workers > 1 and not a.stills and not a.part:
+        return run_parallel(a, state_f)          # light parent: never holds the data itself
+    if a.part == "prep":
+        with open(state_f, "wb") as fh:
+            pickle.dump(compute(), fh, protocol=5)
+        return
+    if a.part:                                   # worker: everything draw() needs was computed once by 'prep'
+        with open(state_f, "rb") as fh:
+            segs, idx, R, NBH, fmins, CL, SCHH, stuck_f, W = pickle.load(fh)
+    else:
+        segs, idx, R, NBH, fmins, CL, SCHH, stuck_f, W = compute()
+    _render(a, bgs, pals, segs, idx, R, NBH, fmins, CL, SCHH, stuck_f, W)
+
+
+def run_parallel(a, state_f):
+    """Video in N processes: frame state pickled once, each worker renders a contiguous block of frames to its own
+    mp4 (same encoder settings), then the parts are joined without re-encoding (ffmpeg concat, -c copy).
+    The state is computed in its own process ('--part prep', ~5 GB peak, gone before the workers start - 10.12 the
+    parent kept it AND 6 workers loaded it: out of memory) and kept in _cache (anim_state_<date>_<T1>.pkl, ~0.4 GB)
+    for re-renders; rebuilt when older than the intervals cache or this script. Workers capped by free RAM."""
+    src = [C.CACHE / f"intervals_{C.DATE}.parquet", Path(__file__)]
+    if not state_f.exists() or state_f.stat().st_mtime < max(q.stat().st_mtime for q in src):
+        print("computing frame state ...", flush=True)
+        subprocess.run([sys.executable, __file__, "--view", a.view, "--part", "prep"], check=True)
+    else:
+        print("reusing", state_f.name)
+    outdir = C.OUT / "anim"
+    outdir.mkdir(parents=True, exist_ok=True)
+    n = max(1, min(a.workers, int(avail_bytes() / 1.8e9)))
+    if n < a.workers:
+        print(f"free RAM allows {n} worker(s), not {a.workers}")
+    t0 = time.time()
+    procs = []
+    for k in range(n):
+        log = open(outdir / f"_part_{C.DATE}_{a.view}{SUFFIX}_{k:02d}.log", "w")
+        procs.append((subprocess.Popen([sys.executable, __file__, "--view", a.view, "--part", f"{k}/{n}"],
+                                       stdout=log, stderr=subprocess.STDOUT), log))
+    rc = [pr.wait() for pr, _ in procs]
+    for _, log in procs:
+        log.close()
+    bad = [k for k, r in enumerate(rc) if r != 0]
+    parts = [outdir / f"_part_{C.DATE}_{a.view}{SUFFIX}_{k:02d}.mp4" for k in range(n)]
+    if bad:
+        raise SystemExit(f"worker(s) {bad} failed - see {outdir}\\_part_*.log")
+    lst = outdir / f"_parts_{C.DATE}_{a.view}{SUFFIX}.txt"
+    lst.write_text("".join(f"file '{q.name}'\n" for q in parts), encoding="utf-8")
+    out = outdir / f"autobusy_korki_{C.DATE}_{a.view}{SUFFIX}.mp4"
+    subprocess.run([FFMPEG, "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", str(lst), "-c", "copy",
+                    str(out)], check=True)
+    for q in parts + [lst] + [q.with_suffix(".log") for q in parts]:
+        q.unlink(missing_ok=True)
+    nfr = len(range(T0, T1 + 1, STEP_MIN))
+    print("wrote", out, f"({nfr} frames, {nfr / FPS:.0f} s; {n} workers, {(time.time() - t0) / 60:.1f} min)")
+
+
+def compute():
+    """Everything heavy (cells, frame tables, closures) -> what draw() needs."""
     cells, mins, DM, DT, NB, EX, paths, RP, SCH, W = prepare()
     # one polyline per distinct track; idx = its cell (a cell can have several tracks, all coloured alike)
     segs, idx = [], []
@@ -666,7 +731,6 @@ def main():
                 segs.append(q); idx.append(k_)
     idx = np.asarray(idx, np.int64)
     print(f"{len(cells):,} cells, {len(np.unique(idx)):,} with a path ({len(segs):,} tracks); frames every {STEP_MIN} min")
-    D = json.loads((C.OUT / f"corridors_{C.DATE}.json").read_text(encoding="utf-8"))
 
     # network-wide: buses 'standing' in traffic = excess s vs free flow per minute / 60
     stuck = EX / 60                       # signed sum: random +- noise cancels, real delay stays
@@ -676,6 +740,10 @@ def main():
     log_closures(cells, CL, fmins)
     stuck_f = stuck_s[(mins >= T0) & (mins <= T1)]
     print(f"frames {len(fmins)}, coloured cells at 8:00: {np.isfinite(R[:, 180]).sum():,}")
+    return segs, idx, R, NBH, fmins, CL, SCHH, stuck_f, W
+
+
+def _render(a, bgs, pals, segs, idx, R, NBH, fmins, CL, SCHH, stuck_f, W):
 
     if VIEWS[a.view]:
         cx, cy, half, lw_scale = VIEWS[a.view]
@@ -897,9 +965,14 @@ def main():
                     fig.savefig(f, dpi=135, facecolor=cur_pal["bg"]); print("  ", f.name)
         return
     frames = [int(np.flatnonzero(fmins == t)[0]) for t in range(T0, T1 + 1, STEP_MIN)]
+    if a.part:
+        k, n = map(int, a.part.split("/"))
+        frames = [int(f_) for f_ in np.array_split(frames, n)[k]]
     plt.rcParams["animation.ffmpeg_path"] = FFMPEG
     writer = animation.FFMpegWriter(fps=FPS, codec="libx264", bitrate=6000, extra_args=["-pix_fmt", "yuv420p"])
     out = outdir / f"autobusy_korki_{C.DATE}_{a.view}{SUFFIX}.mp4"
+    if a.part:
+        out = outdir / f"_part_{C.DATE}_{a.view}{SUFFIX}_{k:02d}.mp4"
     anim = animation.FuncAnimation(fig, draw, frames=frames, blit=False)
     anim.save(str(out), writer=writer, dpi=135, savefig_kwargs={"facecolor": cur_pal["bg"]})
     print("wrote", out, f"({len(frames)} frames, {len(frames) / FPS:.0f} s)")

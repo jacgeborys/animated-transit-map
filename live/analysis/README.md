@@ -304,6 +304,11 @@ Known gaps: one weekday only; northbound Al. Prymasa Tysiąclecia mid-section ru
   The raw-fix extract `_cache/{mode}_fixes_{date}.parquet` is rebuilt when the collector's CSV has grown (size kept in
   a `.src` sidecar; mtime is useless while collect.py holds the file open) - on 9.12 the midday extract was silently
   reused for a 19:30 render, so nothing measured after 12:15 appeared.
+  **Parallel video** (10.12): `bus_anim.py --view mid --workers 6` - a `--part prep` child computes the frame state
+  once (~5 GB peak, then exits) into `_cache/bus/anim_state_<date>_<T1 min>.pkl` (~0.4 GB, reused while newer than the
+  intervals cache and the script), N workers (`--part K/N`, capped at free RAM / 1.8 GB) render contiguous frame
+  blocks to `_part_*.mp4`, joined by ffmpeg concat without re-encoding. Single process: ~45 min for 5-23 h. First
+  try kept the data in the parent while 6 workers loaded it -> killed for low memory.
   A partial day scales `MIN_TRIPS_DAY` (40 buses/day per cell) to the hours covered (9.12 5-12 h: 16) - with 40 the
   midday snapshot kept 15k of ~36k cells and whole streets (default lines included) vanished.
 - **Default network from the timetable (9.12):** `network.py` (bus mode) samples EVERY scheduled shape of the day, and
