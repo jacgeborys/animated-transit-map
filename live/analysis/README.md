@@ -407,6 +407,13 @@ by at least one cell length (40 m) per tram passing. (2) Layover queues 150-400 
 sat outside `C.TERMINUS_M` 150: the animation treats each trip's first / last `TERMINUS_ANIM_M` 400 m as terminus.
 What remains is real: Banacha = the Grójecka x Banacha / Bitwy Warszawskiej junction 250-550 m NW of the loop
 (through lines 9, 15, 1 stand ~55 s per trip); Nowe Bemowo = the junction next to the loop (lines 26, 28).
+**Static speed map (10.12, final):** speed barely changes through the day, so the speed map is ONE image per view:
+`TA_METRIC=pace py -3.11 tram_anim.py --view centre|mid|city --static 5:00-23:00` -> `_output/tram/png/<date>/
+predkosc_<view>_05-23.png` (totals over the window per cell: moving time / distance + standing outside platforms per
+100 m; 7-19 gave practically the same picture). Speed bug fixed the same day: the one-cell-per-tram distance floor
+(meant for standing time) was also applied to the moving part and inflated speeds where trams only clip a cell (31
+km/h read as 126; p90 103 km/h) - now only standing time gets the floor; 9.12 p10/p50/p90 14 / 29 / 44 km/h. The
+speed VIDEOS rendered before the fix (`tramwaje_20261209_predkosc_*.mp4`) overstate speeds at such cells.
 **Proportional widths / speed map (10.12):** `--styles lin` = width linear in s/100 m (0.22 pt, cap 40) -> band area =
 seconds ONE tram loses on the stretch (the default `spot` knee shrinks small losses, ~-3 s/100 m, and caps at 14 pt).
 `TA_METRIC=pace` = "Jak szybko jadą": width = seconds a tram needs per 100 m (moving + standing outside platforms;

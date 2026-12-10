@@ -464,7 +464,9 @@ def frames(tabs, mins):
     stop = hold(np.where(meas, 100 * LS / np.maximum(D, NB * CELL), np.nan))
     slow = hold(np.where(meas & (DV >= MIN_VALID_SHARE * Dp), 100 * LW / np.maximum(DV, 1e-9), np.nan))
     if PACE:                                    # s per 100 m of travel: moving + standing outside platforms
-        pace = hold(np.where(meas, 100 * (TM + LS) / np.maximum(D, NB * CELL), np.nan))
+        # moving part from its own time / distance (consistent); the one-cell-per-tram floor only for standing
+        # time - on the moving part it inflated speeds where trams only clip a cell (31 km/h read as 126; 10.12)
+        pace = hold(np.where(meas, 100 * TM / np.maximum(D, 1e-9) + 100 * LS / np.maximum(D, NB * CELL), np.nan))
         return pace, hold(np.where(meas, NB * 60, np.nan)), mins[f]     # 2nd slot: trams/hour (freq variant)
     return stop, slow, mins[f]
 
@@ -475,6 +477,8 @@ def main():
     ap.add_argument("--stills", default="")
     ap.add_argument("--group", default=None, choices=GROUPS)
     ap.add_argument("--styles", default="", help="stills only: band styles to compare, e.g. now,spot (STYLES)")
+    ap.add_argument("--static", default="", help="speed map (TA_METRIC=pace): one image averaged over a window, "
+                                                 "e.g. 5:00-23:00 -> _output/tram/png/<date>/predkosc_<view>_05-23.png")
     a = ap.parse_args()
     # speed map default (10.12): width = speed, inferno with lightness linear L* 5 -> 79, light outline
     styles = a.styles.split(",") if a.styles else ["speed-violet" if PACE else STYLE]
@@ -486,12 +490,25 @@ def main():
     tag = f"{a.group}_" if a.group else ""
     cells, mins, tabs, (sl_tot, sw_tot, d_tot, t_tot), geo, J = prepare(glines)
     S_STOP, S_SLOW, fmins = frames(tabs, mins)
+    if a.static:                                # one image: totals over the window, not a smoothed minute
+        assert PACE, "--static is for the speed map (TA_METRIC=pace)"
+        (h0, m0_), (h1, m1_) = (map(int, x.split(":")) for x in a.static.split("-"))
+        w0, w1 = h0 * 60 + m0_, h1 * 60 + m1_
+        cw = (mins >= w0) & (mins < w1)
+        TMs, LSs, Ds, NBs = (tabs[n][:, cw].sum(1) for n in ("T", "LS", "D", "NB"))
+        hours = (w1 - w0) / 60
+        ok = NBs >= MIN_TRAMS_H * hours                    # at least MIN_TRAMS_H trams/hour on average
+        ok &= Ds > 0
+        pace = np.where(ok, 100 * TMs / np.maximum(Ds, 1e-9) + 100 * LSs / np.maximum(Ds, NBs * CELL), 0)
+        S_STOP, S_SLOW = pace[:, None].astype(np.float16), (NBs / hours)[:, None].astype(np.float16)
+        print(f"static {a.static}: {ok.sum():,} cells; speed p10/p50/p90 "
+              f"{np.percentile(360 / pace[ok], [10, 50, 90]).round(1)} km/h")
     del tabs; gc.collect()
     f = (mins >= T0) & (mins <= T1)
     k15 = kernel(SIGMA_MIN)
     st_stop = np.convolve(sl_tot / 60, k15, mode="same")[f]
     st_slow = np.convolve(sw_tot / 60, k15, mode="same")[f].clip(0)
-    i8 = int(np.flatnonzero(fmins == 8 * 60)[0])
+    i8 = min(int(np.flatnonzero(fmins == 8 * 60)[0]), S_STOP.shape[1] - 1)
     q = lambda A: np.percentile(A[:, i8].astype(float), [50, 90, 99, 100]).round(1)
     print(f"s/100 m at 8:00 p50/p90/p99/max  stops {q(S_STOP)}  slow {q(S_SLOW)}; "
           f"city-wide at 8:00: stops {st_stop[i8]:.0f}, slow {st_slow[i8]:.0f} trams")
@@ -716,6 +733,17 @@ def main():
 
     outdir = C.OUT / "anim"
     outdir.mkdir(parents=True, exist_ok=True)
+    if a.static:
+        apply_style(styles[0])
+        draw(0)
+        for c_ in clock:                                # the window instead of a clock
+            c_.set_text("")
+        fig.text(0.95, 0.982, f"{h0}:{m0_:02d}–{h1}:{m1_:02d}", fontsize=24, fontweight=800, family=P.HEAD,
+                 ha="right", va="top", color=INK)
+        C.PNG.mkdir(parents=True, exist_ok=True)
+        fo = C.PNG / f"predkosc_{tag}{a.view}_{h0:02d}-{h1:02d}.png"
+        fig.savefig(fo, dpi=135, facecolor=A_BG); print("  ", fo)
+        return
     if a.stills:
         for s in a.stills.split(","):
             h, mm = map(int, s.split(":"))
