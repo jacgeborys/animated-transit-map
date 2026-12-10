@@ -6,7 +6,8 @@ how far reality is from the timetable, which tram models ran, and what working p
 (tram-hours, passenger-hours, trams freed in the peak).
 
 **Output layout (10.12.2026):** one folder per mode - `_output/tram/` (all tram CSV/HTML/GPKG, `anim/`, `png/`) and
-`_output/bus/` (same: `anim/`, `png/`, corridors, closures). `ta_config.OUT` = `_output/<mode>`, `PNG` = `OUT/png`.
+`_output/bus/` (same: `anim/`, `png/`, corridors, closures). `ta_config.OUT` = `_output/<mode>`, `PNG` = `OUT/png/<date>` (undated PNG names: a 9.12 slow_running run overwrote the
+24.11 set - restored from git, sets now `png/20261124/`, `png/20261209/`).
 Paths below written as `_output/<file>` for trams mean `_output/tram/<file>`. Caches stay `_cache/` (tram) and
 `_cache/bus/`.
 
