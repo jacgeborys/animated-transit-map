@@ -105,7 +105,7 @@ TVIEWS = dict(VIEWS, centre=(637600, 487400, 4460, 1.0))
 # layout (10.12): map full width and 79 % of the height (Warsaw is vertical; was 0.96 x 0.592 under a tall header)
 MAP_AX = [0.0, 0.118, 1.0, 0.792]
 # static labels: (text, x or junction name, y or None, label offset in points)
-LABELS = [("Most Gdański\n20 km/h zamiast 50", 637165, 490236, (28, 4)),
+LABELS = [("Most Gdański\n20 km/h zamiast 50", 637165, 490236, (-20, -46)),   # over the river S of the bridge
           ("wiadukt Al. Jerozolimskich\n28–30 km/h", 638750, 487290, (6, -36)),
           # NE quadrant between Marszałkowska (north arm) and Al. Jerozolimskie (east arm): no track under the text
           ("Rondo Dmowskiego", "Rondo Dmowskiego × Al. Jerozolimskie", None, (10, 46))]
