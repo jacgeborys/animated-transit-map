@@ -83,7 +83,8 @@ STYLES = {"now": dict(w=0.30, knee=0, cap=12, per_band=True, net="#3f403d", net_
           "flat": dict(w=2.0, knee=0, cap=30, per_band=False, net="#ffffff", net_lw=1.0, gap=0.5, pw="flat"),
           "flat2": dict(w=2.4, knee=0, cap=30, per_band=False, net="none", net_lw=0, gap=0.15, pw="flat"),
           "freq": dict(w=0.12, knee=0, cap=30, per_band=False, net="#ffffff", net_lw=1.0, gap=0.5, pw="freq")}
-for _pal in ("spotlight", "magma", "plasma", "viridis", "coral-teal", "mint-coral", "rdylbu-light"):
+for _pal in ("spotlight", "magma", "plasma", "viridis", "coral-teal", "mint-coral", "rdylbu-light", "magma-blue",
+             "magma-blue2"):
     STYLES[f"speed-{_pal}"] = dict(STYLES["speed"], pal=_pal)                  # --styles speed-magma,...
 # legend per speed-map variant: title, explanation, width-key values, unit
 PACE_TXT = {"pace": ("Czas przejazdu 100 m, na każdy tramwaj", "grubość = sekundy na 100 m; z postojami na światłach\n"
@@ -114,6 +115,11 @@ SPEED_PALS = {
     "coral-teal": LinearSegmentedColormap.from_list("ct", ["#9b1d20", "#e4572e", "#f3a712", "#e9e4c7", "#a6d3c8", "#6fb7ad"]),
     "mint-coral": LinearSegmentedColormap.from_list("mc", ["#b3001b", "#ff5e5b", "#ffb997", "#f6e7cb", "#c4e6da", "#e3f3ec"]),
     "rdylbu-light": LinearSegmentedColormap.from_list("rl", ["#a50026", "#e0462f", "#f98e52", "#f6d48b", "#e0ecf1", "#b9d7e8", "#8dbbdb"]),
+    # magma's dark end for slow, very light blue for fast (10.12)
+    "magma-blue": LinearSegmentedColormap.from_list("mb", ["#0b0524", "#3b0f70", "#8c2981", "#de4968", "#f7a37c",
+                                                            "#efdcd6", "#d9ebf7", "#c4e2f6"]),
+    "magma-blue2": LinearSegmentedColormap.from_list("mb2", ["#0b0524", "#3b0f70", "#8c2981", "#d6456b", "#c9b8d8",
+                                                              "#cfe5f6", "#bfe0f7"]),
 }
 STYLE = "spot"
 
