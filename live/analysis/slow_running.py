@@ -22,8 +22,8 @@ Network ranking: slow-running bins of all shapes pooled on 20 m directional cell
 
 Output: _cache/slowrun_bins_<date>.parquet   per shape x 10 m bin (for the profiles)
         _output/slow_running_<date>.csv       ranked stretches
-        _output/png/tram/10_wolna_jazda.png       map + ranking
-        _output/png/tram/11_profil_<section>.png speed vs distance profiles (SECTIONS below + the worst stretches)
+        _output/tram/png/10_wolna_jazda.png       map + ranking
+        _output/tram/png/11_profil_<section>.png speed vs distance profiles (SECTIONS below + the worst stretches)
 Usage:  py -3.11 live/analysis/slow_running.py    (needs match_trips.py, network.py, corridors.py for the base map)
 """
 

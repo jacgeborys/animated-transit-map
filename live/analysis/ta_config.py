@@ -28,8 +28,8 @@ HERE       = Path(__file__).resolve().parent
 MODE       = os.environ.get("TA_MODE", "tram").lower()
 assert MODE in ("tram", "bus"), MODE
 CACHE      = HERE / "_cache" / ("bus" if MODE == "bus" else "")
-OUT        = HERE / "_output" / ("bus" if MODE == "bus" else "")
-PNG        = HERE / "_output" / "png" / MODE        # shareable PNG sets: png/tram, png/bus
+OUT        = HERE / "_output" / MODE                # one folder per mode: _output/tram, _output/bus
+PNG        = OUT / "png"                            # shareable PNG sets: _output/tram/png, _output/bus/png
 OSM_ROADS  = Path(r"D:\QGIS\mapy_warszawy_misc\data\osm\roads.shp")
 CRS        = 2180                       # PL-1992, metres
 

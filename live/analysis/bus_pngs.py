@@ -9,7 +9,7 @@ Bus step 4 — Polish PNG set for buses (run with TA_MODE=bus, after bus_corrido
   12_mapa_korki_centrum.png      the same, zoomed on the centre
   13_kandydaci_buspasy.png       stretches slow in the peak, ranked by bus-hours lost / day, with/without a bus lane
 
-Output: _output/png/bus/    Usage: TA_MODE=bus py -3.11 live/analysis/bus_pngs.py
+Output: _output/bus/png/    Usage: TA_MODE=bus py -3.11 live/analysis/bus_pngs.py
 """
 
 import json

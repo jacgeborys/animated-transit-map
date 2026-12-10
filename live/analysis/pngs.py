@@ -12,7 +12,7 @@ Step 8 — Polish PNG set for sharing (no claude.ai login needed). Reads the out
   09_przystanki_przed_skrzyzowaniem.png  near-side stops: dwell vs comparison stops, signal wait hidden in it (near_side.py)
 
 Colour ramp for graded values: yellow -> orange -> pink -> red -> burgundy ("red = worse"), similar to CARTO SunsetDark / cmocean matter.
-Output: _output/png/tram/   Usage: py -3.11 live/analysis/pngs.py
+Output: _output/tram/png/   Usage: py -3.11 live/analysis/pngs.py
 """
 
 import json
@@ -31,7 +31,7 @@ from matplotlib.patches import Polygon, FancyBboxPatch, Rectangle
 
 import ta_config as C
 
-OUT = C.PNG                     # _output/png/tram (or png/bus with TA_MODE=bus)
+OUT = C.PNG                     # _output/tram/png (or png/bus with TA_MODE=bus)
 RAMP = LinearSegmentedColormap.from_list("ylpkrd", ["#fff1a8", "#ffd166", "#ffa06b", "#f9718f", "#e63e6d", "#b5174b", "#6e0a2e"])
 BG, INK, INK2, MUTED, RULE, NET, ROAD, WATER = "#f6f5f3", "#16181c", "#43474f", "#878b93", "#dedfdc", "#c9cbc8", "#e3e3e0", "#d7e3ec"
 GREY_NB, GREY_ED = "#cfd0cd", "#9a9c98"     # fig 09: estimated normal dwell (neighbouring post / similar stops)

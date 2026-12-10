@@ -5,6 +5,11 @@ Answers: where and **in which direction** trams stand still, whether a corridor 
 how far reality is from the timetable, which tram models ran, and what working priority would save
 (tram-hours, passenger-hours, trams freed in the peak).
 
+**Output layout (10.12.2026):** one folder per mode - `_output/tram/` (all tram CSV/HTML/GPKG, `anim/`, `png/`) and
+`_output/bus/` (same: `anim/`, `png/`, corridors, closures). `ta_config.OUT` = `_output/<mode>`, `PNG` = `OUT/png`.
+Paths below written as `_output/<file>` for trams mean `_output/tram/<file>`. Caches stay `_cache/` (tram) and
+`_cache/bus/`.
+
 Run with **Python 3.11** (`py -3.11`; the default `python` on this machine is 3.8 with an old pandas). Order:
 
 | # | Script | Output | Time |
@@ -107,7 +112,7 @@ Al. Solidarności × Al. Jana Pawła II (Kino Femina, +50…67 s, held 91–99 %
 Rondo Radosława 20 s vs 40 s.
 
 ## Part 3 — Polish PNG set for sharing (`pngs.py`)
-`py -3.11 pngs.py` (~15 s, after `corridors.py`) → `_output/png/tram/`: 01 map of the worst junction movements, 02 junction ranking
+`py -3.11 pngs.py` (~15 s, after `corridors.py`) → `_output/tram/png/`: 01 map of the worst junction movements, 02 junction ranking
 (passenger-h/day, s per passenger, per year; no money values), 03 one card per top-16 junction (zoomed diagram over OSM streets +
 movement table), 04 corridor ranking (min/km split), 05 speed strips per corridor from the city-centre end, 06 hour × distance
 grids (Puławska, Grójecka, Targowa, Al. Solidarności, Marszałkowska, Sobieskiego, Światowida), 07 morning-peak speed map,
@@ -125,7 +130,7 @@ Yearly figures = day × 250 working days (assumption, like the load factor).
 
 ## Part 4 — slow running + Garmin-style speed profiles (`slow_running.py`)
 `py -3.11 slow_running.py` (~25 s, after `corridors.py`) → `_output/slow_running_<date>.csv`, `_cache/slowrun_bins_<date>.parquet`,
-`_output/png/tram/10_wolna_jazda.png` (map + top-15 ranking), `_output/png/tram/11_profil_*.png` (speed vs distance profiles).
+`_output/tram/png/10_wolna_jazda.png` (map + top-15 ranking), `_output/tram/png/11_profil_*.png` (speed vs distance profiles).
 
 - **Ideal run** per shape (10 m bins): stops only at platforms (perfect signal priority), ≤ `IDEAL_VMAX_KMH` 50, accel/brake
   `IDEAL_ACC/DEC` 1.0 m/s², curves ≤ √(`IDEAL_LAT` 0.6 × radius) from the shape's heading change over 80 m (±40 m;
@@ -186,7 +191,7 @@ the switch limit).
 
 ## Part 5 — buses: corridors, congestion by hour, bus-lane candidates (`TA_MODE=bus`)
 Same matching as the trams, separate files: `ta_config.MODE` comes from the environment variable `TA_MODE` (default
-`tram`); bus runs use `_cache/bus/`, `_output/bus/` and `_output/png/bus/` (tram PNGs live in `_output/png/tram/`).
+`tram`); bus runs use `_cache/bus/`, `_output/bus/` and `_output/bus/png/` (tram PNGs live in `_output/tram/png/`).
 Bash: `TA_MODE=bus py -3.11 <script>`; PowerShell: `$env:TA_MODE='bus'; py -3.11 <script>`.
 
 | # | Script | Output | Time |
@@ -194,7 +199,7 @@ Bash: `TA_MODE=bus py -3.11 <script>`; PowerShell: `$env:TA_MODE='bus'; py -3.11
 | B1 | `match_trips.py` | `_cache/bus/*.parquet` (6.9 M fixes, 1,715 buses; buses may be up to 45 min late - `LATE_S`, trams 25) | ~12 min |
 | B2 | `network.py` | `_cache/bus/net_samples_<date>.parquet` | ~5 min |
 | B3 | `bus_corridors.py` | `_output/bus/corridors_<date>.json/.csv`, `bus_lane_candidates_<date>.csv` | ~2 min |
-| B4 | `bus_pngs.py` | `_output/png/bus/`: 04, 05, 06 (14 most congested), 12 maps, 13 candidates | ~1 min |
+| B4 | `bus_pngs.py` | `_output/bus/png/`: 04, 05, 06 (14 most congested), 12 maps, 13 candidates | ~1 min |
 | B5 | `bus_anim.py --view centre\|mid\|city` | `_output/bus/anim/autobusy_korki_<date>_<view>.mp4` (4:5; `--stills 8:00,17:00` for test PNGs) | ~8–10 min |
 
 - **Bus size** (places) from the PLANNED GTFS `fleet_type` (`G-np18m` 150, `H-el18m` 135, `M-np12m` 95, `L-el12m` 85,
@@ -368,7 +373,7 @@ What a frame shows (final state 7.12.2026):
 ## Part 7 — tram animation: time lost along every street (`tram_anim.py`, 7–8.12.2026)
 **Run:** `py -3.11 tram_anim.py --view centre|mid|city [--group marszalkowska|jerozolimskie|jp2|solidarnosci] [--stills 8:00,12:30]` (tram mode = TA_MODE unset). Needs
 `match_trips.py`, `network.py`, `near_side.py`, `slow_running.py` (its `slowrun_bins_` cache). ~30 s prep, ~5–10 min
-render → `_output/anim/tramwaje_<view>.mp4` (git-ignored), stills `tram_still_<view>_HHMM.png`.
+render → `_output/tram/anim/tramwaje_<view>.mp4` (git-ignored), stills `tram_still_<view>_HHMM.png`.
 Shares `pool_matrix()`, `cell_paths()`, `draw_roads()`, smoothing constants and the frame layout with `bus_anim.py`.
 
 Why not the bus method: trams lose time to signals and restrictions ALL DAY, so "speed vs the stretch's fastest

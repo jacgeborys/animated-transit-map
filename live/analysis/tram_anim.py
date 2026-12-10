@@ -21,7 +21,7 @@ slow_running.py (50 km/h, curves, 15 km/h switch zones, 1 m/s2 braking / pulling
     after a stop reads ~60 % of ideal on every line); pooling fills those cells from neighbours.
   * thin grey line = the tram network; bottom strip: city-wide trams losing time (stops vs slow rolling, s / 60)
 
-Output: _output/anim/tramwaje_<view>.mp4 (+ stills with --stills)
+Output: _output/tram/anim/tramwaje_<view>.mp4 (+ stills with --stills)
 Usage:  py -3.11 live/analysis/tram_anim.py --view centre|mid|city [--stills 8:00,12:30]
 """
 
