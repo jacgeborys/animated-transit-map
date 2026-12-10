@@ -87,6 +87,8 @@ for _pal in ("spotlight", "magma", "plasma", "viridis", "coral-teal", "mint-cora
              "magma-blue2", "magma-blue3",
              "lin-rocket", "lin-magma", "lin-mako", "lin-navy", "lin-cividis", "lin-viridis"):
     STYLES[f"speed-{_pal}"] = dict(STYLES["speed"], pal=_pal)                  # --styles speed-magma,...
+for _pal in ("rocket", "mako", "inferno", "ocean", "aurora", "dusk"):
+    STYLES[f"speed-rich-{_pal}"] = dict(STYLES["speed"], pal=f"rich-{_pal}", outline="#efeee9", outline_w=1.1)
 # legend per speed-map variant: title, explanation, width-key values, unit
 PACE_TXT = {"pace": ("Czas przejazdu 100 m, na każdy tramwaj", "grubość = sekundy na 100 m; z postojami na światłach\n"
                      "i w korku, bez postoju na przystankach.\n", (10, 30, 60), "s"),
@@ -135,6 +137,14 @@ SPEED_PALS = {
     "lin-navy": LinearSegmentedColormap.from_list("lin-navy", ['#001221', '#002037', '#022f4a', '#003e61', '#064d76', '#045d8d', '#006ea4', '#0c7fb9', '#3390c9', '#57a1d4', '#74b2df']),
     "lin-cividis": LinearSegmentedColormap.from_list("lin-cividis", ['#001221', '#012135', '#012f48', '#1f3d52', '#364b5b', '#4d5a64', '#476e77', '#48827c', '#5e9476', '#88a268', '#bdab62']),
     "lin-viridis": LinearSegmentedColormap.from_list("lin-viridis", ['#020840', '#001b4d', '#002b5b', '#023c6a', '#024e72', '#016178', '#05737c', '#05877e', '#089b7d', '#3ead74', '#6cbd68']),
+    # rich-*: lightness linear L* 5 -> 79 (fastest just below the background, L* 82.7), more hues on the way;
+    # drawn with a light outline (style key 'outline')
+    "rich-rocket": LinearSegmentedColormap.from_list("rich-rocket", ['#120c28', '#2c163f', '#4e1a51', '#75175d', '#9a1663', '#ba2165', '#d93165', '#ee4f69', '#f87176', '#ff9088', '#ffb0a2']),
+    "rich-mako": LinearSegmentedColormap.from_list("rich-mako", ['#00112a', '#002141', '#013159', '#024371', '#025685', '#066a96', '#017fa8', '#0494b7', '#09abc4', '#4abfca', '#73d3d1']),
+    "rich-inferno": LinearSegmentedColormap.from_list("rich-inferno", ['#00102e', '#0b1a55', '#3b1d6e', '#710e77', '#9e0068', '#c40753', '#e02946', '#ef523b', '#f57831', '#f39c33', '#eebd44']),
+    "rich-ocean": LinearSegmentedColormap.from_list("rich-ocean", ['#001127', '#00223b', '#02334e', '#014560', '#08596f', '#016d7e', '#028387', '#09998c', '#33af84', '#76c078', '#b1cf71']),
+    "rich-aurora": LinearSegmentedColormap.from_list("rich-aurora", ['#00112a', '#001f4a', '#0e2a70', '#36358a', '#703891', '#9f3b92', '#c6448a', '#e2587f', '#f57375', '#fb9471', '#fbb578']),
+    "rich-dusk": LinearSegmentedColormap.from_list("rich-dusk", ['#001320', '#01223c', '#02305e', '#203c82', '#5b4391', '#8c4899', '#b65099', '#d66093', '#ef758e', '#fd918f', '#ffb19d']),
 }
 STYLE = "spot"
 
@@ -593,6 +603,10 @@ def main():
     # thin edge in the face colour closes the hairline seams between neighbouring pieces (opaque: no darker seams)
     pc_band = PolyCollection([], linewidths=0.3, zorder=4)
     ax.add_collection(pc_band)
+    # light outline: the same polygons underneath, stroked wider in a colour lighter than the background - only the
+    # outer half of the stroke shows (no seams between band pieces)
+    pc_out = PolyCollection([], zorder=3.95)
+    ax.add_collection(pc_out)
     halo = [matplotlib.patheffects.withStroke(linewidth=2.6, foreground=A_BG)]
     for txt, x, y, (ox, oy) in ([] if a.group or a.view == "city" else LABELS):
         if y is None:
@@ -676,6 +690,11 @@ def main():
                 verts.append(np.concatenate([e1[j], e2[j][::-1]])); cols.append(col_r[j])
         cols = np.array(cols).reshape(-1, 4)
         pc_band.set_verts(verts); pc_band.set_facecolor(cols); pc_band.set_edgecolor(cols)
+        if st.get("outline"):
+            pc_out.set_verts(verts); pc_out.set_facecolor(st["outline"]); pc_out.set_edgecolor(st["outline"])
+            pc_out.set_linewidth(st.get("outline_w", 1.0))
+        else:
+            pc_out.set_verts([])
         t = fmins[i]
         for c_, ch in zip(clock, f"{t // 60:>2}:{t % 60:02d}"):
             c_.set_text(ch.strip())
