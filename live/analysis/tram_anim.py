@@ -185,6 +185,8 @@ GROUP_W = 1.6                  # band width factor in group mode
 TVIEWS = dict(VIEWS, centre=(637600, 487400, 4460, 1.0))
 # layout (10.12): map full width and 79 % of the height (Warsaw is vertical; was 0.96 x 0.592 under a tall header)
 MAP_AX = [0.0, 0.118, 1.0, 0.792]
+if PACE:                       # speed map: no bottom chart (10.12) - the map takes its place
+    MAP_AX = [0.0, 0.03, 1.0, 0.88]
 # static labels: (text, x or junction name, y or None, label offset in points)
 LABELS = [("Most Gdański\n20 km/h zamiast 50", 637165, 490236, (-20, -46)),   # over the river S of the bridge
           ("wiadukt Al. Jerozolimskich\n28–30 km/h", 638750, 487290, (6, -36)),
@@ -649,6 +651,7 @@ def main():
     sub = {"model": " (czerwone: zatrzymania, niebieskie: wolna jazda)", "one": ""}.get(
         SPLIT, " (czerwone: postój poza przystankiem, niebieskie: wolniejsza jazda)")
     what = ": średnia prędkość tramwajów, km/h (bez postoju na przystankach)" if PACE else ": ile tramwajów naraz traci czas" + sub
+    sx.set_visible(not PACE)                    # speed map: no bottom chart
     sx.set_title((f"Linie {', '.join(glines)}" if a.group else "Cała sieć") + what,
                  fontsize=8, color=INK2, loc="left", pad=3)
     fig.text(0.05, 0.006, "Dane: GPS tramwajów ZTM, rozkład GTFS (mkuran.pl), OpenStreetMap · " + C.day_label() + " · "
