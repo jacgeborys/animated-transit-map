@@ -412,6 +412,10 @@ def track_geometry(ns, ckey, sh_codes, cells, obs):
     dx, dy = sm(np.sin(h)), sm(np.cos(h))
     ln = np.maximum(np.hypot(dx, dy), 1e-9)
     dx, dy = dx / ln, dy / ln
+    # reliability of that direction: where a loop doubles back within +-30 m the averaged heading nearly cancels
+    # (ln -> 0) and the normalised normal points anywhere - wide bands shot out as 'nails' at termini (10.12)
+    rel = np.clip((ln - 0.6) / 0.35, 0, 1)
+    hx, hy = np.sin(h), np.cos(h)                                         # raw heading for the curve radius
     rows, ks = [], []
     for k, g in sel.groupby("k"):
         ix = g.row.to_numpy()
@@ -442,7 +446,15 @@ def track_geometry(ns, ckey, sh_codes, cells, obs):
         return (sparse.diags(1 / np.maximum(np.asarray(M.sum(1)).ravel(), 1e-9)) @ M).astype(np.float32)
 
     print(f"geometry: {len(rows):,} pieces, {len(R):,} points, {turning[ks].sum():,} turning curves without a band")
-    return {"P": np.column_stack([ns.x.to_numpy()[R], ns.y.to_numpy()[R]]),
+    # local curve radius per point (m) from the smoothed heading change over +-1 sample: the band may not reach out
+    # further than this - wider offsets fold over at tight bends into "nails" (termini loops, Y junctions; 10.12)
+    X_, Y_ = ns.x.to_numpy(), ns.y.to_numpy()
+    rp = np.where((R > 0) & (sh_codes[np.maximum(R - 1, 0)] == sh_codes[R]), R - 1, R)
+    rn = np.where((R + 1 < N) & (sh_codes[np.minimum(R + 1, N - 1)] == sh_codes[R]), R + 1, R)
+    turn = np.arccos(np.clip(hx[rp] * hx[rn] + hy[rp] * hy[rn], -1, 1))
+    Rc = np.hypot(X_[rn] - X_[rp], Y_[rn] - Y_[rp]) / np.maximum(turn, 1e-6)
+    return {"Rc": Rc.astype(np.float32), "rel": rel[R].astype(np.float32),
+            "P": np.column_stack([ns.x.to_numpy()[R], ns.y.to_numpy()[R]]),
             "N": np.column_stack([dy[R], -dx[R]]),                          # right-hand normal of the travel direction
             "npt": npt, "pc": pc,
             # slow rolling: symmetric. Stops: UPSTREAM only - a wait at a light tapers back along the approach like
@@ -680,8 +692,13 @@ def main():
         vs = geo["M_slow"] @ S_SLOW[:, i].astype(np.float32)                            # s/100 m per point, smoothed along track
         vr = geo["M_stop"] @ S_STOP[:, i].astype(np.float32)
         if PACE:                                # one band: pace, smoothed symmetrically along the track
-            pace_p = geo["M_slow"] @ S_STOP[:, i].astype(np.float32)
-            has_p = pace_p > 0.5
+            # smooth ONLY over cells with data: no-data cells (pace 0) averaged in made pace -> 0 and speed -> huge
+            # where the data ends - wide pale "nails" tapering into termini (10.12)
+            sc_ = S_STOP[:, i].astype(np.float32)
+            hc_ = (sc_ > 0.5).astype(np.float32)
+            den_ = geo["M_slow"] @ hc_
+            has_p = den_ > 0.3
+            pace_p = np.where(has_p, (geo["M_slow"] @ (sc_ * hc_)) / np.maximum(den_, 1e-6), 0)
             pw = st.get("pw", "pace")
             if pw == "speed":                   # width = speed (fast sections thick)
                 vr = np.where(has_p, 360 / np.maximum(pace_p, 1e-3), 0)
@@ -701,6 +718,10 @@ def main():
             wt = band_w(vt, st) * wk * sc
             ws = wt * np.clip(vs, 0, None) / np.maximum(vt, 1e-6)
             wr = wt - ws
+        # no offset beyond 90 % of the local curve radius (no folded-over spikes at tight bends)
+        lim = np.maximum(0.9 * geo["Rc"] / mpp - st["gap"] * max(sc, 0.8), 0)
+        f_ = np.minimum(1, lim / np.maximum(ws + wr, 1e-6)) * geo["rel"]
+        ws, wr = ws * f_, wr * f_
         cs = np.bincount(pc_id, ws, npc) / npt; cr = np.bincount(pc_id, wr, npc) / npt
         g = st["gap"] * max(sc, 0.8)
         e0, e1, e2 = edge(g + 0 * ws), edge(g + ws), edge(g + ws + wr)

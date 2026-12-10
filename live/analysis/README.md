@@ -414,6 +414,11 @@ predkosc_<view>_05-23.png` (totals over the window per cell: moving time / dista
 (meant for standing time) was also applied to the moving part and inflated speeds where trams only clip a cell (31
 km/h read as 126; p90 103 km/h) - now only standing time gets the floor; 9.12 p10/p50/p90 14 / 29 / 44 km/h. The
 speed VIDEOS rendered before the fix (`tramwaje_20261209_predkosc_*.mp4`) overstate speeds at such cells.
+"Nails" at termini fixed the same day: the per-point speed smoothing (+-100 m along the track) averaged no-data cells
+(fewer than 3 trams/h, pace 0) into the pace, so pace -> 0 and speed -> 100+ km/h where data ends: wide pale bands
+tapering into the loops (Marymont, Sielce). Now a weighted average over cells WITH data only (no band below 30 %
+coverage). Also: band offset capped at 90 % of the local curve radius and faded where the smoothed heading cancels
+(loops doubling back) - safeguards, not the cause.
 **Proportional widths / speed map (10.12):** `--styles lin` = width linear in s/100 m (0.22 pt, cap 40) -> band area =
 seconds ONE tram loses on the stretch (the default `spot` knee shrinks small losses, ~-3 s/100 m, and caps at 14 pt).
 `TA_METRIC=pace` = "Jak szybko jadą": width = seconds a tram needs per 100 m (moving + standing outside platforms;
