@@ -419,7 +419,10 @@ Speed-map variants (`TA_METRIC=pace --styles pace,speed,flat,flat2,freq`, colour
 `flat2` the same without the white centreline (plain coloured lines), `freq` width = trams per hour.
 Speed palettes (`SPEED_PALS`, slow -> fast, fast end light because fast = wide in `speed`): `--styles speed-<pal>` with
 spotlight, magma, plasma, viridis, coral-teal, mint-coral, rdylbu-light, magma-blue (magma dark end -> peach -> very
-light blue), magma-blue2 (via lilac) (default rdylbu = heavy dark blue).
+light blue), magma-blue2 (via lilac), magma-blue3 (lightness rising steadily L* 3 -> 95, six blue steps 23-40 km/h, lighter than
+the background L* 82.7 from ~31 km/h; magma-blue crossed at ~28 but its pale blush at 35 km/h was lighter than its
+blue end) (default rdylbu = heavy dark blue). 9.12 8:00 median pace 9 s/100 m = 40 km/h: half the network sits at the
+top of the 5-40 km/h scale.
 
 Why not the bus method: trams lose time to signals and restrictions ALL DAY, so "speed vs the stretch's fastest
 hours" would normalise Most Gdański away. Reference = perfect LOCAL conditions: the ideal run of `slow_running.py`

@@ -84,7 +84,7 @@ STYLES = {"now": dict(w=0.30, knee=0, cap=12, per_band=True, net="#3f403d", net_
           "flat2": dict(w=2.4, knee=0, cap=30, per_band=False, net="none", net_lw=0, gap=0.15, pw="flat"),
           "freq": dict(w=0.12, knee=0, cap=30, per_band=False, net="#ffffff", net_lw=1.0, gap=0.5, pw="freq")}
 for _pal in ("spotlight", "magma", "plasma", "viridis", "coral-teal", "mint-coral", "rdylbu-light", "magma-blue",
-             "magma-blue2"):
+             "magma-blue2", "magma-blue3"):
     STYLES[f"speed-{_pal}"] = dict(STYLES["speed"], pal=_pal)                  # --styles speed-magma,...
 # legend per speed-map variant: title, explanation, width-key values, unit
 PACE_TXT = {"pace": ("Czas przejazdu 100 m, na każdy tramwaj", "grubość = sekundy na 100 m; z postojami na światłach\n"
@@ -120,6 +120,11 @@ SPEED_PALS = {
                                                             "#efdcd6", "#d9ebf7", "#c4e2f6"]),
     "magma-blue2": LinearSegmentedColormap.from_list("mb2", ["#0b0524", "#3b0f70", "#8c2981", "#d6456b", "#c9b8d8",
                                                               "#cfe5f6", "#bfe0f7"]),
+    # magma-blue3: lightness rises steadily (L* 3 -> 95), lighter than the background (#cfcec9, L* 82.7) from ~31 km/h;
+    # six blue steps 23-40 km/h (magma-blue: pale blush at 35 km/h lighter than its blue end -> flat, broken top)
+    "magma-blue3": LinearSegmentedColormap.from_list("mb3", [((v - 5) / 35, c) for v, c in [
+        (5, "#0c0625"), (8, "#2b0b55"), (11, "#5f1974"), (14, "#a4316f"), (17, "#d24e65"), (20, "#dd7665"),
+        (23, "#a29cdf"), (26, "#9ab6ee"), (29, "#99ccf4"), (32, "#a9dbf7"), (36, "#c6e8fa"), (40, "#e2f3fd")]]),
 }
 STYLE = "spot"
 
