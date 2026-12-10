@@ -381,6 +381,9 @@ TOTAL loss through a soft knee w = 0.28 * (v - 3 (1 - exp(-v/3))) pt, cap 14 (2 
 40: 12 -> 10.4), split red/blue in proportion - everyday losses fade, real problems keep their rank but bulge less;
 white 0.9 pt track centreline on top, bands start at its edge. Files carry the date: `tramwaje_<date>_<view>.mp4`,
 `tram_still_<date>_<view>[_style]_HHMM.png`. 9.12: 97 % of fixes matched, 6,868 / 7,160 trips observed.
+Same light look as the bus map: `bus_anim._SPOT` background / graded roads / water + parks and buildings
+(`basemap_layers`, rasterised once); white track 1.0 pt. `--view city` is fitted to the WHOLE tram network + 300 m
+(min/max; the old 1-99 percentile cut line ends off). ~2.2 GB RAM per render: two views at a time with ~9 GB free.
 
 Why not the bus method: trams lose time to signals and restrictions ALL DAY, so "speed vs the stretch's fastest
 hours" would normalise Most Gdański away. Reference = perfect LOCAL conditions: the ideal run of `slow_running.py`

@@ -60,7 +60,7 @@ MIN_VALID_SHARE = 0.25         # slow rolling needs this share of the cell's dis
 # ~v^2 / 2K below K (small everyday losses fade out), ~W (v - K) above (real problems keep their rank but bulge less),
 # capped; split between the red / blue bands in proportion; white track centreline for sharpness, bands start at its edge
 STYLES = {"now": dict(w=0.30, knee=0, cap=12, per_band=True, net="#3f403d", net_lw=0.5, gap=0.7),
-          "spot": dict(w=0.28, knee=3, cap=14, per_band=False, net="#ffffff", net_lw=0.9, gap=0.45)}
+          "spot": dict(w=0.28, knee=3, cap=14, per_band=False, net="#ffffff", net_lw=1.0, gap=0.5)}
 STYLE = "spot"
 
 
@@ -94,7 +94,9 @@ LABELS = [("Most Gdański\n20 km/h zamiast 50", 637165, 490236, (28, 4)),
           ("wiadukt Al. Jerozolimskich\n(Muzeum Narodowe – Most Poniatowskiego)\n28–30 km/h", 638750, 487290, (6, -46)),
           ("Rondo Dmowskiego", "Rondo Dmowskiego × Al. Jerozolimskie", None, (-70, -36)),
           ("Puławska × Rakowiecka", "Puławska × Rakowiecka × Goworka", None, (24, -14))]
-A_BG, A_WATER, A_RULE = BA.A_BG, BA.A_WATER, BA.A_RULE
+# same light look as the bus map (bus_anim spotlight palette): background, graded roads, water, parks, buildings
+SP = BA._SPOT
+A_BG, A_WATER, A_RULE = SP["bg"], SP["water"], SP["rule"]
 
 
 def kernel(sigma):
@@ -377,8 +379,10 @@ def main():
         bounds = (cx - half, cy - half * AX_RATIO, cx + half, cy + half * AX_RATIO)
     else:
         allp = geo["P"]
-        x0, x1 = np.percentile(allp[:, 0], [1, 99]); y0, y1 = np.percentile(allp[:, 1], [1, 99])
-        wd = max(x1 - x0, (y1 - y0) / AX_RATIO) * 1.04
+        # fitted to the WHOLE tram network + 300 m (percentiles 1-99 cut the line ends off); the tram map axes are
+        # 0.592 high (bounds trimmed below), so fit the height against that ratio
+        (x0, y0), (x1, y1) = allp.min(0), allp.max(0)
+        wd = max(x1 - x0 + 600, (y1 - y0 + 600) / (AX_RATIO * 0.592 / 0.612))
         bounds = ((x0 + x1) / 2 - wd / 2, (y0 + y1) / 2 - wd * AX_RATIO / 2, (x0 + x1) / 2 + wd / 2, (y0 + y1) / 2 + wd * AX_RATIO / 2)
         sc = 0.6
     mpp = (bounds[2] - bounds[0]) / (0.96 * 8 * 72)                         # metres per point on the map
@@ -412,7 +416,13 @@ def main():
               bounds[2], (bounds[1] + bounds[3]) / 2 + (bounds[3] - bounds[1]) * 0.592 / 0.612 / 2)
     if len(water):
         water.plot(ax=ax, color=A_WATER, linewidth=0, zorder=1)
-    BA.draw_roads(ax, bounds)
+    for h, c in BA.draw_roads(ax, bounds).items():
+        c.set_color(SP["roads"][h])
+    bgl = BA.basemap_layers(fig, ax, bounds, ("parks", "bld"))           # rasterised once
+    for key, col in (("parks", SP["green"]), ("bld", SP["bld"])):
+        arr = np.asarray(bgl[key].get_array()).copy()
+        arr[:, :, :3] = matplotlib.colors.to_rgb(col)
+        bgl[key].set_data(arr)
     PP, NN, npt, pc_id = geo["P"], geo["N"], geo["npt"], geo["pc"]
     cut = np.cumsum(npt)[:-1]
     npc = len(npt)
@@ -512,5 +522,15 @@ def main():
     print("wrote", out, f"({len(fr)} frames, {len(fr) / FPS:.0f} s)")
 
 
+def _peak():
+    try:
+        import psutil
+        mi = psutil.Process().memory_info()
+        print(f"peak memory {getattr(mi, 'peak_wset', mi.rss) / 1e9:.2f} GB, free now {BA.avail_bytes() / 1e9:.1f} GB")
+    except Exception:
+        pass
+
+
 if __name__ == "__main__":
     main()
+    _peak()
