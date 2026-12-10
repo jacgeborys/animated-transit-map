@@ -91,7 +91,8 @@ for _pal in ("rocket", "mako", "inferno", "ocean", "aurora", "dusk", "red-violet
              "red-grey-blue"):
     STYLES[f"speed-rich-{_pal}"] = dict(STYLES["speed"], pal=f"rich-{_pal}", outline="#efeee9", outline_w=1.1)
 # chosen speed map (10.12): red (slow) -> violet -> light blue (fast), bands 1.4x wider than "speed"
-STYLES["speed-violet"] = dict(STYLES["speed-rich-red-violet-blue"], w=0.168, outline_w=2.0)   # 1.4x; outline ~1 pt (Dw. Gdański)
+STYLES["speed-violet"] = dict(STYLES["speed-rich-red-violet-blue"], w=0.168, outline_w=2.0,   # 1.4x; outline ~1 pt
+                              net_lw=1.1)                                    # white track 1.1x
 # legend per speed-map variant: title, explanation, width-key values, unit
 PACE_TXT = {"pace": ("Czas przejazdu 100 m, na każdy tramwaj", "grubość = sekundy na 100 m; z postojami na światłach\n"
                      "i w korku, bez postoju na przystankach.\n", (10, 30, 60), "s"),
