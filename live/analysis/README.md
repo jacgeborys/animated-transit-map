@@ -296,6 +296,11 @@ Known gaps: one weekday only; northbound Al. Prymasa Tysiąclecia mid-section ru
   and footer show the date from `ta_config.day_label()` ("cała doba w 36 sekund" dropped: not 24 h, and the
   length is visible anyway); file names carry the date. Older outputs: `_output/bus/anim/archive_20261209/`.
   For a new day: `TA_MODE=bus TA_DATE=... ` match_trips -> network -> bus_corridors -> bus_anim.
+  **Planned closures** (`planned_closures`): cells with >= 4 scheduled buses/h on a typical weekday (`TA_REF`,
+  default 20261124) and none in today's timetable, kept as runs >= 300 m along the reference shapes (shorter = shape
+  geometry noise), drawn as a thin DASHED grey centreline under the lines + legend row "dziś planowo bez autobusów
+  (objazd)"; solid grey stays "brak autobusów mimo rozkładu". 9.12: Krakowskie Przedmieście (116/503 via pl.
+  Piłsudskiego) - south of Królewska still scheduled but unserved, so it continues solid. Map axes 0.612 -> 0.600 high.
   The raw-fix extract `_cache/{mode}_fixes_{date}.parquet` is rebuilt when the collector's CSV has grown (size kept in
   a `.src` sidecar; mtime is useless while collect.py holds the file open) - on 9.12 the midday extract was silently
   reused for a 19:30 render, so nothing measured after 12:15 appeared.

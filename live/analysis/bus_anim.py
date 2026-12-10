@@ -90,7 +90,7 @@ if DARK:
 
 def width(nb):
     return LW_0 + LW_K * np.power(np.clip(nb, 0, LW_CAP), LW_P)
-AX_RATIO = 0.612 * 10 / (0.96 * 8)          # map axes height / width (figure 8 x 10 in)
+AX_RATIO = 0.600 * 10 / (0.96 * 8)          # map axes height / width (figure 8 x 10 in)
 # view -> (centre x, centre y, half width m, line-width scale); "mid" = centre extended north past Most Grota
 VIEWS = {"centre": (637600, 487600, 4200, 1.0), "mid": (637600, 489140, 6471, 0.85), "city": None}
 
@@ -513,6 +513,7 @@ def raw_vehicles(cells, mins):
     """Distinct buses per minute per 80 m grid square from ALL raw GPS fixes (matched or not).
     Returns (M: grid squares x minutes, row index of each cell's square) - looked up per block, not copied per cell."""
     fx = pd.read_parquet(C.CACHE / f"{C.MODE}_fixes_{C.DATE}.parquet", columns=["veh", "t", "x", "y"])
+    fx = fx[np.isfinite(fx.x.to_numpy()) & np.isfinite(fx.y.to_numpy())]          # a few fixes without a position
     veh = pd.factorize(fx.veh)[0].astype(np.int32)
     g = np.floor(fx.x.to_numpy() / CELL).astype(np.int64) * 100000 + np.floor(fx.y.to_numpy() / CELL).astype(np.int64)
     mi = (fx.t.to_numpy() // 60).astype(np.int64) - mins[0]
@@ -599,6 +600,51 @@ def log_closures(cells, CL, fmins):
     print(g[["street", "dir", "from", "to", "km"]].head(15).to_string(index=False))
 
 
+PLAN_REF = os.environ.get("TA_REF", "20261124")    # a typical weekday to compare today's timetable with
+PLAN_MIN_H, PLAN_MIN_M = 4, 300                     # flag: >= 4 buses/h there on PLAN_REF, none today, >= 300 m long
+
+
+def planned_closures():
+    """Streets buses normally take but today's TIMETABLE skips (planned closure / diversion): cells with >= PLAN_MIN_H
+    scheduled buses/hour on PLAN_REF and none today, kept as runs >= PLAN_MIN_M along a PLAN_REF shape (shorter ones
+    are just slightly different shape geometry). 9.12: Krakowskie Przedmiescie (116/503 via pl. Pilsudskiego).
+    Returns centrelines (no offset - one dashed line per street), duplicates of the other direction dropped."""
+    if PLAN_REF == C.DATE or not (C.CACHE / f"net_samples_{PLAN_REF}.parquet").exists():
+        return []
+
+    def sched(date):
+        ns = pd.read_parquet(C.CACHE / f"net_samples_{date}.parquet", columns=["shape_id", "m", "x", "y", "heading"])
+        hs = (np.floor(((ns.heading.to_numpy() + 22.5) % 360) / 45)).astype(np.int64)
+        ns["cell"] = (np.floor(ns.x.to_numpy() / CELL).astype(np.int64) * 100000
+                      + np.floor(ns.y.to_numpy() / CELL).astype(np.int64)) * 8 + hs
+        tr = pd.read_parquet(C.CACHE / f"trips_{date}.parquet")
+        d0 = pd.read_parquet(C.CACHE / f"stop_times_{date}.parquet", columns=["trip_id", "dep_s"]).groupby("trip_id").dep_s.min()
+        n = tr[tr.trip_id.map(d0).between(T0 * 60, T1 * 60)].groupby("shape_id").size()
+        sc = ns[["cell", "shape_id"]].drop_duplicates()
+        sc["n"] = sc.shape_id.map(n).fillna(0)
+        return sc.groupby("cell").n.sum(), ns
+
+    ref, ns = sched(PLAN_REF)
+    today, _ = sched(C.DATE)
+    lost = ref.index[(ref >= PLAN_MIN_H * (T1 - T0) / 60).to_numpy() & (ref.index.map(today).fillna(0).to_numpy() == 0)]
+    s = ns.sort_values(["shape_id", "m"]).reset_index(drop=True)
+    L = s.cell.isin(lost).to_numpy()
+    run = np.cumsum(np.r_[True, (L[1:] != L[:-1]) | (s.shape_id.to_numpy()[1:] != s.shape_id.to_numpy()[:-1])])
+    X, Y, M = s.x.to_numpy(), s.y.to_numpy(), s.m.to_numpy()
+    out, kept = [], []
+    for r in np.unique(run[L]):
+        ii = np.flatnonzero(run == r)
+        if M[ii[-1]] - M[ii[0]] < PLAN_MIN_M:
+            continue
+        P_ = np.column_stack([X[ii], Y[ii]])
+        probe = P_[[0, len(P_) // 2, -1]]
+        if kept and (np.sqrt(((probe[:, None] - np.concatenate(kept)[None]) ** 2).sum(-1)).min(1) <= 25).all():
+            continue                                                    # same street, other direction / other line
+        kept.append(P_); out.append(P_)
+    print(f"planned closures vs {PLAN_REF}: {len(lost)} cells, {len(out)} stretch(es) >= {PLAN_MIN_M} m drawn")
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--view", default="centre", choices=VIEWS)
@@ -667,7 +713,7 @@ def main():
         fig.text(x + 0.047, 0.818, f"{n}", fontsize=8.3, color=INK2, va="center")
     clock = fixed_clock(fig, 0.94, 0.965, dict(fontsize=30, fontweight=800, family=HEAD, va="top", color=INK))
 
-    ax = fig.add_axes([0.02, 0.175, 0.96, 0.612]); ax.set_aspect("equal"); ax.axis("off"); ax.set_facecolor(A_BG)
+    ax = fig.add_axes([0.02, 0.175, 0.96, 0.600]); ax.set_aspect("equal"); ax.axis("off"); ax.set_facecolor(A_BG)
     n0 = len(ax.collections)
     if len(water):
         water.plot(ax=ax, color=A_WATER, linewidth=0, zorder=1)
@@ -689,6 +735,16 @@ def main():
     lcc_key = fig.add_artist(plt.Line2D([0.56, 0.60], [0.800, 0.800], lw=1.6, color=CLOSED_COL,
                               transform=fig.transFigure))
     fig.text(0.607, 0.800, "brak autobusów mimo rozkładu (zamknięcie, objazd)", fontsize=8, color=INK2, va="center")
+    # planned closure (today's timetable skips a street buses normally take): same grey, dashed, thin, under the lines
+    plan = planned_closures()
+    lcp = LineCollection(plan, linewidths=1.1 * lw_scale, colors=CLOSED_COL, linestyles=(0, (2.2, 1.6)),
+                         capstyle="butt", zorder=2.7)
+    ax.add_collection(lcp)
+    lcp_key = None
+    if plan:
+        lcp_key = fig.add_artist(plt.Line2D([0.56, 0.60], [0.786, 0.786], lw=1.1, color=CLOSED_COL, ls=(0, (2.2, 1.6)),
+                                            transform=fig.transFigure))
+        fig.text(0.607, 0.786, "dziś planowo bez autobusów (objazd)", fontsize=8, color=INK2, va="center")
     ax.set_xlim(bounds[0], bounds[2]); ax.set_ylim(bounds[1], bounds[3])
     want = {"parks"} if any(b != "none" for b in bgs) else set()
     if any("bld" in b for b in bgs):
@@ -737,6 +793,9 @@ def main():
         cbim.set_cmap(p["ramp"])
         sfill.set_color(p["fill"]); sline.set_color(p["line"])
         lcc.set_color(p.get("closed", CLOSED_COL)); lcc_key.set_color(p.get("closed", CLOSED_COL))
+        lcp.set_color(p.get("closed", CLOSED_COL))
+        if lcp_key is not None:
+            lcp_key.set_color(p.get("closed", CLOSED_COL))
         for ke in key_edges:                                    # width key shows the same edge as the map lines
             ke.set_color(p.get("casing", "none")); ke.set_linewidth(ke.base_w + 2 * p.get("casing_w", 0) * lw_scale)
         sx.grid(axis="y", color=p["rule"], lw=0.5)
