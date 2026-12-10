@@ -428,7 +428,8 @@ LINEAR in speed, L* 5 (slowest, near-black) -> 70 (fastest, still darker than th
 outline #efeee9 (same polygons underneath, stroked 1.1 pt: only the outer half shows, no seams). Chosen: speed map =
 `speed-rich-inferno` (default with TA_METRIC=pace), videos `tramwaje_<date>_predkosc_<view>.mp4`. Also
 `rich-red-violet-blue`, `rich-red-amber-blue`, `rich-red-grey-blue`: L* 22 (dark but still red) -> 79 light blue.
-CHOSEN (10.12): `speed-violet` = red-violet-blue, bands 0.18 pt per km/h (1.5x), colour range 5-60 km/h (9.12 8:00:
+CHOSEN (10.12): `speed-violet` = red-violet-blue, bands 0.168 pt per km/h (1.4x), outline 2.0 (~1 pt visible;
+overlaps at Dw. Gdański), colour range 5-60 km/h (9.12 8:00:
 p10 17, p50 32, p90 53 km/h; with 5-50 15 % of the track sat at the top colour) - default with TA_METRIC=pace.
 
 Why not the bus method: trams lose time to signals and restrictions ALL DAY, so "speed vs the stretch's fastest
