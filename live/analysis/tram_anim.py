@@ -83,6 +83,8 @@ STYLES = {"now": dict(w=0.30, knee=0, cap=12, per_band=True, net="#3f403d", net_
           "flat": dict(w=2.0, knee=0, cap=30, per_band=False, net="#ffffff", net_lw=1.0, gap=0.5, pw="flat"),
           "flat2": dict(w=2.4, knee=0, cap=30, per_band=False, net="none", net_lw=0, gap=0.15, pw="flat"),
           "freq": dict(w=0.12, knee=0, cap=30, per_band=False, net="#ffffff", net_lw=1.0, gap=0.5, pw="freq")}
+for _pal in ("spotlight", "magma", "plasma", "viridis", "coral-teal", "mint-coral", "rdylbu-light"):
+    STYLES[f"speed-{_pal}"] = dict(STYLES["speed"], pal=_pal)                  # --styles speed-magma,...
 # legend per speed-map variant: title, explanation, width-key values, unit
 PACE_TXT = {"pace": ("Czas przejazdu 100 m, na każdy tramwaj", "grubość = sekundy na 100 m; z postojami na światłach\n"
                      "i w korku, bez postoju na przystankach.\n", (10, 30, 60), "s"),
@@ -100,6 +102,19 @@ PACE = METRIC == "pace"
 RAMP_SPEED = LinearSegmentedColormap.from_list("speed", ["#a50026", "#e0462f", "#f98e52", "#f6d48b", "#b5d8e6",
                                                          "#6aa7cf", "#2c6aae", "#1b3d87"])
 NORM_SPEED = Normalize(5, 40)                                                 # km/h
+# speed palettes to compare (slow -> fast; 10.12): fast sections are the WIDE ones in the 'speed' variant, so the
+# fast end is light and the strong colours stay on the slow spots
+_cm = lambda name, a, b: LinearSegmentedColormap.from_list(name, matplotlib.colormaps[name](np.linspace(a, b, 9)))
+SPEED_PALS = {
+    "rdylbu": RAMP_SPEED,
+    "spotlight": LinearSegmentedColormap.from_list("spotl", ["#3d0610", "#7a0f1d", "#d0262c", "#ec7462", "#ecd6cc", "#f6f1ec"]),
+    "magma": _cm("magma", 0.05, 0.97),
+    "plasma": _cm("plasma", 0.0, 0.93),
+    "viridis": _cm("viridis", 0.0, 1.0),
+    "coral-teal": LinearSegmentedColormap.from_list("ct", ["#9b1d20", "#e4572e", "#f3a712", "#e9e4c7", "#a6d3c8", "#6fb7ad"]),
+    "mint-coral": LinearSegmentedColormap.from_list("mc", ["#b3001b", "#ff5e5b", "#ffb997", "#f6e7cb", "#c4e6da", "#e3f3ec"]),
+    "rdylbu-light": LinearSegmentedColormap.from_list("rl", ["#a50026", "#e0462f", "#f98e52", "#f6d48b", "#e0ecf1", "#b9d7e8", "#8dbbdb"]),
+}
 STYLE = "spot"
 
 
@@ -503,11 +518,13 @@ def main():
                             (RAMP_SLOW, "wolniejsza jazda (tramwaj się porusza)")])
     if PACE:
         keys = [(RAMP_SPEED, "prędkość: od 5 km/h i mniej do 40 km/h i więcej")]
+    swatches, swatch_art = [], []
     for j, (ramp, lab) in enumerate(keys):
         y = ty - 0.073 - j * 0.0165
         for q in range(4):                                                  # light -> deep swatch
-            fig.add_artist(plt.Line2D([tx + q * 0.009, tx + 0.009 + q * 0.009], [y, y], lw=5, color=ramp(q / 3),
-                                      solid_capstyle="butt", transform=fig.transFigure, zorder=9))
+            swatches.append((j, q))
+            swatch_art.append(fig.add_artist(plt.Line2D([tx + q * 0.009, tx + 0.009 + q * 0.009], [y, y], lw=5, color=ramp(q / 3),
+                                      solid_capstyle="butt", transform=fig.transFigure, zorder=9)))
         fig.text(tx + 0.045, y, lab, fontsize=7.6, **dict(kw, va="center"))
     wkeys = []
     yk = ty - 0.073 - 2 * 0.0165 - 0.004
@@ -536,6 +553,9 @@ def main():
         st.clear(); st.update(STYLES[name])
         lc_net.set_color(st["net"]); lc_net.set_linewidth(st["net_lw"] * max(sc, 0.8))
         pw = st.get("pw")
+        if PACE:                                # palette of this style on the legend swatch
+            for (j_, q_), art in zip(swatches, swatch_art):
+                art.set_color(SPEED_PALS[st.get("pal", "rdylbu")](q_ / 3))
         if PACE and pw in PACE_TXT or pw == "flat":
             ttl_, expl_, vals_, unit_ = PACE_TXT["flat" if pw == "flat" else pw]
             t_title.set_text(ttl_); t_expl.set_text(expl_ + "Każdy kierunek po prawej stronie toru.")
@@ -622,7 +642,7 @@ def main():
         col_s = RAMP_SLOW(NORM_SLOW(np.bincount(pc_id, vs, npc) / npt))
         col_r = RAMP_STOP(NORM_STOP(np.bincount(pc_id, vr, npc) / npt))
         if PACE:                                # colour = speed implied by the piece's mean pace
-            col_r = RAMP_SPEED(NORM_SPEED(360 / np.maximum(np.bincount(pc_id, pace_p, npc) / npt, 1e-3)))
+            col_r = SPEED_PALS[st.get("pal", "rdylbu")](NORM_SPEED(360 / np.maximum(np.bincount(pc_id, pace_p, npc) / npt, 1e-3)))
         # biggest bands first (underneath): a thin crossing band stays visible on top of a junction bulge;
         # each piece = its blue band then its red band, one collection so the order holds across both colours
         verts, cols = [], []
