@@ -680,7 +680,9 @@ def main():
 
 
 PAR_BLOCKS, PAR_STAGGER = 20, 10                     # frame blocks (~55 frames each for 5-23 h); s between starts
-PAR_RESERVE, PAR_PANIC = 1.5e9, 0.8e9                # RAM kept free when starting a worker / requeue below this
+# RAM kept free when starting a worker / requeue below this. 1.5 / 0.8 GB let free RAM sink to ~2-4 GB and Claude
+# Code's low-memory guard killed the whole run (10.12) - stay well above it
+PAR_RESERVE, PAR_PANIC = 4.0e9, 2.5e9
 
 
 def run_parallel(a, state_f):
@@ -706,7 +708,13 @@ def run_parallel(a, state_f):
     nb = PAR_BLOCKS
     max_w = a.workers if a.workers > 1 else max(1, (os.cpu_count() or 4) - 2)
     part = lambda k: outdir / f"_part_{C.DATE}_{a.view}{SUFFIX}_{k:02d}.mp4"
-    todo, running, done = list(range(nb)), {}, set()       # running: block -> (Popen, log, psutil.Process, start)
+    # resume: a block whose log says 'wrote' (and whose mp4 exists) is done - an interrupted run redoes only the rest
+    finished = lambda k: (part(k).exists() and part(k).with_suffix(".log").exists()
+                          and "wrote " in part(k).with_suffix(".log").read_text(errors="ignore"))
+    done = {k for k in range(nb) if finished(k)}
+    todo, running = [k for k in range(nb) if k not in done], {}   # running: block -> (Popen, log, Process, start)
+    if done:
+        print(f"resuming: {len(done)}/{nb} blocks already rendered", flush=True)
     peak, last_start, top, t0 = 1.8e9, 0.0, 0, time.time()
 
     def rss(pp):

@@ -308,7 +308,8 @@ Known gaps: one weekday only; northbound Al. Prymasa Tysiąclecia mid-section ru
   once (~5 GB peak, then exits) into `_cache/bus/anim_state_<date>_<T1 min>.pkl` (~0.4 GB, reused while newer than the
   intervals cache and the script); the frames are cut into 20 blocks, one worker each (`--part K/20`), started
   dynamically: only when free RAM minus what running workers will still grow to covers the largest observed
-  worker peak + 1.5 GB, max cpu-2 at once, 10 s apart; free RAM < 0.8 GB -> newest worker killed, block requeued.
+  worker peak + 4 GB, max cpu-2 at once, 10 s apart; free RAM < 2.5 GB -> newest worker killed, block requeued
+  (1.5 / 0.8 GB let the Claude Code low-memory guard kill the run). Resumes: blocks whose log says "wrote" are skipped.
   Parts joined by ffmpeg concat without re-encoding. `--workers N` caps it, `--workers 1` = old single process. Single process: ~45 min for 5-23 h. First
   try kept the data in the parent while 6 workers loaded it -> killed for low memory.
   A partial day scales `MIN_TRIPS_DAY` (40 buses/day per cell) to the hours covered (9.12 5-12 h: 16) - with 40 the
