@@ -73,7 +73,19 @@ MIN_VALID_SHARE = 0.25         # slow rolling needs this share of the cell's dis
 # ~v^2 / 2K below K (small everyday losses fade out), ~W (v - K) above (real problems keep their rank but bulge less),
 # capped; split between the red / blue bands in proportion; white track centreline for sharpness, bands start at its edge
 STYLES = {"now": dict(w=0.30, knee=0, cap=12, per_band=True, net="#3f403d", net_lw=0.5, gap=0.7),
-          "spot": dict(w=0.28, knee=3, cap=14, per_band=False, net="#ffffff", net_lw=1.0, gap=0.5)}
+          "spot": dict(w=0.28, knee=3, cap=14, per_band=False, net="#ffffff", net_lw=1.0, gap=0.5),
+          # proportional: width linear in s/100 m -> band AREA = seconds one tram loses on the stretch
+          "lin": dict(w=0.22, knee=0, cap=40, per_band=False, net="#ffffff", net_lw=1.0, gap=0.5),
+          # TA_METRIC=pace: width linear in s per 100 m of travel -> band AREA = time one tram takes for the stretch
+          "pace": dict(w=0.15, knee=0, cap=30, per_band=False, net="#ffffff", net_lw=1.0, gap=0.5)}
+# TA_METRIC (10.12): "loss" = time lost vs the ideal run (default); "pace" = how long a tram takes per 100 m (all
+# time except standing at platforms - dwell is passengers, not traffic), coloured by the speed it implies
+METRIC = os.environ.get("TA_METRIC", "loss")
+PACE = METRIC == "pace"
+# diverging speed scale (RdYlBu, colour-blind safe): red = slow, pale yellow ~ 20 km/h, blue = fast
+RAMP_SPEED = LinearSegmentedColormap.from_list("speed", ["#a50026", "#e0462f", "#f98e52", "#f6d48b", "#b5d8e6",
+                                                         "#6aa7cf", "#2c6aae", "#1b3d87"])
+NORM_SPEED = Normalize(5, 40)                                                 # km/h
 STYLE = "spot"
 
 
@@ -257,8 +269,9 @@ def prepare(lines=None):
     k = kidx(cell)
     w = (k >= 0) & (minute >= mins[0]) & (minute <= mins[-1])
     flat = k[w].astype(np.int64) * nm + (minute[w] - mins[0])
-    tabs = {n_: np.zeros((nc, nm), np.float32) for n_ in ("D", "DV", "LS", "LW", "NB")}
+    tabs = {n_: np.zeros((nc, nm), np.float32) for n_ in ("D", "DV", "LS", "LW", "NB", "T")}
     add_flat(tabs["D"], flat, p_dm[w]); add_flat(tabs["DV"], flat, d_val[w])
+    add_flat(tabs["T"], flat, p_dt[w])                                     # moving time (pace metric)
     add_flat(tabs["LS"], flat, l_stop[w]); add_flat(tabs["LW"], flat, l_slow[w])
     ok = k >= 0
     o = np.lexsort((minute[ok], trip[ok], k[ok]))                          # first passage per (cell, tram)
@@ -293,7 +306,7 @@ def prepare(lines=None):
         add_flat(tabs["LS"], nk[rep][okm].astype(np.int64) * nm + mi[okm], sec[okm])
     print(f"near-side platform red: {nr.hidden_s.sum() / 3600:.0f} tram-h")
 
-    strip = (tabs["LS"].sum(0), tabs["LW"].sum(0))                         # city-wide, own cells, before pooling
+    strip = (tabs["LS"].sum(0), tabs["LW"].sum(0), tabs["D"].sum(0), tabs["T"].sum(0))   # city-wide, before pooling
     # pool ONLY the slow-rolling tables (GPS pace is noisy). Standing time sits where the tram stood - pooling
     # spread a wait before a light ~200 m past the junction (Rakowiecka E of Al. Niepodległości 8.12: eastbound
     # trams wait 18 s/tram WEST of it, ~0 s on the 50-350 m east of it, yet a bulge showed there)
@@ -372,13 +385,16 @@ def frames(tabs, mins):
     k = kernel(SIGMA_MIN)
     sm = lambda A: convolve1d(A, k, axis=1, mode="constant")
     f = (mins >= T0) & (mins <= T1)
-    D, Dp, DV, LS, LW, NB = (sm(tabs[n])[:, f] for n in ("D", "Dp", "DV", "LS", "LW", "NB"))
+    D, Dp, DV, LS, LW, NB, TM = (sm(tabs[n])[:, f] for n in ("D", "Dp", "DV", "LS", "LW", "NB", "T"))
     meas = (NB * 60 >= MIN_TRAMS_H) & (D > 0)
     hold = lambda A: pd.DataFrame(A.T).ffill(limit=HOLD_MIN).fillna(0).to_numpy().T.clip(0).astype(np.float16)
     # per 100 m of track: at least one full cell per tram - a loop cell trams only clip (or stand in) has almost no
     # moving distance, and LS / D exploded there (Nowe Bemowo 279 s/100 m from 1.4 h/day of standing; 10.12)
     stop = hold(np.where(meas, 100 * LS / np.maximum(D, NB * CELL), np.nan))
     slow = hold(np.where(meas & (DV >= MIN_VALID_SHARE * Dp), 100 * LW / np.maximum(DV, 1e-9), np.nan))
+    if PACE:                                    # s per 100 m of travel: moving + standing outside platforms
+        pace = hold(np.where(meas, 100 * (TM + LS) / np.maximum(D, NB * CELL), np.nan))
+        return pace, np.zeros_like(pace), mins[f]
     return stop, slow, mins[f]
 
 
@@ -389,14 +405,14 @@ def main():
     ap.add_argument("--group", default=None, choices=GROUPS)
     ap.add_argument("--styles", default="", help="stills only: band styles to compare, e.g. now,spot (STYLES)")
     a = ap.parse_args()
-    styles = a.styles.split(",") if a.styles else [STYLE]
+    styles = a.styles.split(",") if a.styles else ["pace" if PACE else STYLE]
     st = dict(STYLES[styles[0]])
     assert C.MODE == "tram", "tram mode only (unset TA_MODE)"
 
     gname, glines = GROUPS[a.group] if a.group else (None, None)
     wk = GROUP_W if a.group else 1.0
     tag = f"{a.group}_" if a.group else ""
-    cells, mins, tabs, (sl_tot, sw_tot), geo, J = prepare(glines)
+    cells, mins, tabs, (sl_tot, sw_tot, d_tot, t_tot), geo, J = prepare(glines)
     S_STOP, S_SLOW, fmins = frames(tabs, mins)
     del tabs; gc.collect()
     f = (mins >= T0) & (mins <= T1)
@@ -423,7 +439,8 @@ def main():
 
     fig = plt.figure(figsize=(8, 10), dpi=135, facecolor=A_BG)
     # compact header (10.12): title left, clock + date stacked right; explanation + keys moved into a box ON the map
-    fig.text(0.05, 0.982, f"Gdzie tracą czas\nlinie {', '.join(glines)}" if a.group else "Gdzie tracą czas\nwarszawskie tramwaje",
+    ttl = "Jak szybko jadą" if PACE else "Gdzie tracą czas"
+    fig.text(0.05, 0.982, f"{ttl}\nlinie {', '.join(glines)}" if a.group else f"{ttl}\nwarszawskie tramwaje",
              fontsize=20, fontweight=800, family=P.HEAD, va="top", color=INK, linespacing=1.05)
     # fixed character slots (as bus_anim): right-aligned text changed width every minute and the hour jumped
     clock = BA.fixed_clock(fig, 0.95, 0.982, dict(fontsize=28, fontweight=800, family=P.HEAD, va="top", color=INK))
@@ -459,14 +476,19 @@ def main():
                                                      edgecolor="none", zorder=8))
     tx, ty = lx + 0.015, ly + lh_ - 0.013
     kw = dict(color=INK2, va="top", zorder=9, transform=fig.transFigure)
-    fig.text(tx, ty, "Sekundy straty na 100 m, na każdy tramwaj", fontsize=8.2, fontweight=700, **dict(kw, color=INK))
-    fig.text(tx, ty - 0.017, "wobec idealnego przejazdu: 50 km/h z uwzględnieniem\nłuków, rozjazdów i hamowania "
-             "na przystankach.\nKażdy kierunek po prawej stronie toru.", fontsize=7.3, linespacing=1.25, **kw)
+    fig.text(tx, ty, "Czas przejazdu 100 m, na każdy tramwaj" if PACE else "Sekundy straty na 100 m, na każdy tramwaj",
+             fontsize=8.2, fontweight=700, **dict(kw, color=INK))
+    fig.text(tx, ty - 0.017, ("z postojami na światłach i w korku, bez postoju\nna przystankach; kolor = prędkość.\n"
+                              if PACE else "wobec idealnego przejazdu: 50 km/h z uwzględnieniem\nłuków, rozjazdów i "
+                              "hamowania na przystankach.\n") + "Każdy kierunek po prawej stronie toru.",
+             fontsize=7.3, linespacing=1.25, **kw)
     keys = {"model": [(RAMP_STOP, "zatrzymania: czerwone światła, hamowanie i ruszanie"),
                       (RAMP_SLOW, "wolna jazda: ograniczenia prędkości, wleczenie się")],
             "one": [(RAMP_STOP, "strata czasu: im grubiej i ciemniej, tym więcej")]}
     keys = keys.get(SPLIT, [(RAMP_STOP, "postój poza przystankiem (GPS: tramwaj stoi)"),
                             (RAMP_SLOW, "wolniejsza jazda (tramwaj się porusza)")])
+    if PACE:
+        keys = [(RAMP_SPEED, "prędkość: od 5 km/h i mniej do 40 km/h i więcej")]
     for j, (ramp, lab) in enumerate(keys):
         y = ty - 0.073 - j * 0.0165
         for q in range(4):                                                  # light -> deep swatch
@@ -475,7 +497,7 @@ def main():
         fig.text(tx + 0.045, y, lab, fontsize=7.6, **dict(kw, va="center"))
     wkeys = []
     yk = ty - 0.073 - 2 * 0.0165 - 0.004
-    for j, nn in enumerate((5, 10, 20)):
+    for j, nn in enumerate((10, 30, 60) if PACE else (5, 10, 20)):
         x = tx + j * 0.075
         wkeys.append((nn, fig.add_artist(plt.Line2D([x, x + 0.03], [yk, yk], lw=1, color="#5d5e5a", zorder=9,
                                                     solid_capstyle="butt", transform=fig.transFigure))))
@@ -518,12 +540,16 @@ def main():
 
     sx = fig.add_axes([0.07, 0.044, 0.88, 0.05])
     tt = fmins / 60
-    if SPLIT == "one":
+    if PACE:                                    # city-wide mean speed without platform dwell
+        sp_ = 3.6 * np.convolve(d_tot, k15, mode="same")[f] / np.maximum(np.convolve(t_tot + sl_tot, k15, mode="same")[f], 1)
+        st_stop, st_slow = sp_, np.zeros_like(sp_)
+        sx.fill_between(tt, sp_, color="#b5d8e6", lw=0)
+    elif SPLIT == "one":
         sx.fill_between(tt, st_slow + st_stop, color="#f08a8e", lw=0)
     else:
         sx.stackplot(tt, st_slow, st_stop, colors=["#8fb0ee", "#f08a8e"], lw=0)
         sx.plot(tt, st_slow, color=COL_SLOW, lw=1.1)
-    sx.plot(tt, st_slow + st_stop, color=COL_STOP, lw=1.1)
+    sx.plot(tt, st_slow + st_stop, color="#2c6aae" if PACE else COL_STOP, lw=1.1)
     cur = sx.axvline(T0 / 60, color=INK, lw=1.2)
     sx.set_xlim(T0 / 60, T1 / 60); sx.set_ylim(0, (st_stop + st_slow).max() * 1.15)
     sx.set_xticks(range(6, 24, 2)); sx.set_xticklabels([f"{h}:00" for h in range(6, 24, 2)], fontsize=7.5)
@@ -533,7 +559,8 @@ def main():
     sx.grid(axis="y", color=A_RULE, lw=0.5); sx.set_facecolor(A_BG)
     sub = {"model": " (czerwone: zatrzymania, niebieskie: wolna jazda)", "one": ""}.get(
         SPLIT, " (czerwone: postój poza przystankiem, niebieskie: wolniejsza jazda)")
-    sx.set_title((f"Linie {', '.join(glines)}" if a.group else "Cała sieć") + ": ile tramwajów naraz traci czas" + sub,
+    what = ": średnia prędkość tramwajów, km/h (bez postoju na przystankach)" if PACE else ": ile tramwajów naraz traci czas" + sub
+    sx.set_title((f"Linie {', '.join(glines)}" if a.group else "Cała sieć") + what,
                  fontsize=8, color=INK2, loc="left", pad=3)
     fig.text(0.05, 0.006, "Dane: GPS tramwajów ZTM, rozkład GTFS (mkuran.pl), OpenStreetMap · " + C.day_label() + " · "
              "bez awarii > 8 min", fontsize=7.4, color="#5d5e5a", va="bottom")
@@ -543,7 +570,9 @@ def main():
     def draw(i):
         vs = geo["M_slow"] @ S_SLOW[:, i].astype(np.float32)                            # s/100 m per point, smoothed along track
         vr = geo["M_stop"] @ S_STOP[:, i].astype(np.float32)
-        if SPLIT == "one":                      # one colour: the whole loss in the red band
+        if PACE:                                # one band: pace, smoothed symmetrically along the track
+            vr, vs = geo["M_slow"] @ S_STOP[:, i].astype(np.float32), np.zeros_like(vs)
+        elif SPLIT == "one":                    # one colour: the whole loss in the red band
             vr, vs = np.clip(vr, 0, None) + np.clip(vs, 0, None), np.zeros_like(vs)
         if st["per_band"]:
             ws, wr = band_w(vs, st) * wk * sc, band_w(vr, st) * wk * sc
@@ -557,6 +586,8 @@ def main():
         e0, e1, e2 = edge(g + 0 * ws), edge(g + ws), edge(g + ws + wr)
         col_s = RAMP_SLOW(NORM_SLOW(np.bincount(pc_id, vs, npc) / npt))
         col_r = RAMP_STOP(NORM_STOP(np.bincount(pc_id, vr, npc) / npt))
+        if PACE:                                # colour = speed implied by the piece's mean pace
+            col_r = RAMP_SPEED(NORM_SPEED(360 / np.maximum(np.bincount(pc_id, vr, npc) / npt, 1e-3)))
         # biggest bands first (underneath): a thin crossing band stays visible on top of a junction bulge;
         # each piece = its blue band then its red band, one collection so the order holds across both colours
         verts, cols = [], []
@@ -585,13 +616,13 @@ def main():
                 draw(int(np.flatnonzero(fmins == h * 60 + mm)[0]))
                 stag = f"_{sn}" if a.styles else ""
                 stag += f"_{SPLIT}" if "TA_SPLIT" in os.environ else ""
-                fo = outdir / f"tram_still_{C.DATE}_{tag}{a.view}{stag}_{h:02d}{mm:02d}.png"
+                fo = outdir / f"tram_still_{C.DATE}_{tag}{'pace_' if PACE else ''}{a.view}{stag}_{h:02d}{mm:02d}.png"
                 fig.savefig(fo, dpi=135, facecolor=A_BG); print("  ", fo.name)
         return
     fr = [int(np.flatnonzero(fmins == t)[0]) for t in range(T0, T1 + 1, BA.STEP_MIN)]
     plt.rcParams["animation.ffmpeg_path"] = FFMPEG
     writer = animation.FFMpegWriter(fps=FPS, codec="libx264", bitrate=6000, extra_args=["-pix_fmt", "yuv420p"])
-    out = outdir / f"tramwaje_{C.DATE}_{tag}{a.view}.mp4"
+    out = outdir / f"tramwaje_{C.DATE}_{tag}{'predkosc_' if PACE else ''}{a.view}.mp4"
     animation.FuncAnimation(fig, draw, frames=fr, blit=False).save(str(out), writer=writer, dpi=135,
                                                                    savefig_kwargs={"facecolor": A_BG})
     print("wrote", out, f"({len(fr)} frames, {len(fr) / FPS:.0f} s)")

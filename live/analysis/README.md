@@ -407,6 +407,13 @@ by at least one cell length (40 m) per tram passing. (2) Layover queues 150-400 
 sat outside `C.TERMINUS_M` 150: the animation treats each trip's first / last `TERMINUS_ANIM_M` 400 m as terminus.
 What remains is real: Banacha = the Grójecka x Banacha / Bitwy Warszawskiej junction 250-550 m NW of the loop
 (through lines 9, 15, 1 stand ~55 s per trip); Nowe Bemowo = the junction next to the loop (lines 26, 28).
+**Proportional widths / speed map (10.12):** `--styles lin` = width linear in s/100 m (0.22 pt, cap 40) -> band area =
+seconds ONE tram loses on the stretch (the default `spot` knee shrinks small losses, ~-3 s/100 m, and caps at 14 pt).
+`TA_METRIC=pace` = "Jak szybko jadą": width = seconds a tram needs per 100 m (moving + standing outside platforms;
+platform dwell left out), linear 0.15 pt -> band area = time one tram takes for the stretch; colour = the implied speed
+on a diverging RdYlBu scale (red <= 5 km/h, pale yellow ~20, blue >= 40); bottom strip = city-wide mean speed
+without dwell (~22 km/h on 9.12). Files `tram_still_<date>_pace_<view>_HHMM.png`, `tramwaje_<date>_predkosc_<view>.mp4`.
+Bands are per tram, not weighted by frequency (a busy and a quiet line with the same delay look alike).
 
 Why not the bus method: trams lose time to signals and restrictions ALL DAY, so "speed vs the stretch's fastest
 hours" would normalise Most Gdański away. Reference = perfect LOCAL conditions: the ideal run of `slow_running.py`
