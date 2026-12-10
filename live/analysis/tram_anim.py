@@ -55,9 +55,21 @@ HALT_KMH = 12                  # line interval slower than this = contains a sto
 INCIDENT_S = 8 * 60            # stand-still episodes longer than this = incidents, not drawn
 NEARSIDE_BACK_M = 30           # near-side platform red drawn this far before the junction's first signal
 MIN_VALID_SHARE = 0.25         # slow rolling needs this share of the cell's distance outside platform zones
-W_PT = 0.30                    # band width (pt, centre view) per second lost per 100 m
-W_CAP = 12                     # pt
-GAP_PT = 0.7                   # band starts this far from the track centreline
+# band width styles (--styles to compare in stills). "now" = linear 0.30 pt per s/100 m per band, dark track.
+# "spot" (10.12, spotlight): width of the TOTAL loss through a soft knee  w = W * (v - K (1 - exp(-v / K))):
+# ~v^2 / 2K below K (small everyday losses fade out), ~W (v - K) above (real problems keep their rank but bulge less),
+# capped; split between the red / blue bands in proportion; white track centreline for sharpness, bands start at its edge
+STYLES = {"now": dict(w=0.30, knee=0, cap=12, per_band=True, net="#3f403d", net_lw=0.5, gap=0.7),
+          "spot": dict(w=0.28, knee=3, cap=14, per_band=False, net="#ffffff", net_lw=0.9, gap=0.45)}
+STYLE = "spot"
+
+
+def band_w(v, st):
+    """pt (centre view, before wk / sc) for v seconds lost per 100 m."""
+    v = np.asarray(v, np.float32)
+    k = st["knee"]
+    x = v - k * (1 - np.exp(-v / k)) if k else v
+    return np.minimum(np.maximum(x, 0) * st["w"], st["cap"])
 COL_STOP, COL_SLOW = "#e8101a", "#1d5fe0"
 # a short intensity ramp per cause (not a full scale): bright -> deep as the loss per 100 m grows
 RAMP_STOP = LinearSegmentedColormap.from_list("stop", ["#ff3a2e", "#e8101a", "#a5000c", "#5c0006"])
@@ -339,7 +351,10 @@ def main():
     ap.add_argument("--view", default="centre", choices=TVIEWS)
     ap.add_argument("--stills", default="")
     ap.add_argument("--group", default=None, choices=GROUPS)
+    ap.add_argument("--styles", default="", help="stills only: band styles to compare, e.g. now,spot (STYLES)")
     a = ap.parse_args()
+    styles = a.styles.split(",") if a.styles else [STYLE]
+    st = dict(STYLES[styles[0]])
     assert C.MODE == "tram", "tram mode only (unset TA_MODE)"
 
     gname, glines = GROUPS[a.group] if a.group else (None, None)
@@ -384,10 +399,11 @@ def main():
                                       solid_capstyle="butt", transform=fig.transFigure))
         fig.text(0.11, y, lab, fontsize=8.4, color=INK2, va="center")
     fig.text(0.66, 0.808, "s / 100 m", fontsize=8.4, color=INK2, va="center")
+    wkeys = []
     for j, nn in enumerate((5, 10, 20)):
         x = 0.66 + j * 0.095
-        fig.add_artist(plt.Line2D([x, x + 0.035], [0.789, 0.789], lw=min(W_PT * wk * nn, W_CAP * wk) * sc, color="#5d5e5a",
-                                  solid_capstyle="butt", transform=fig.transFigure))
+        wkeys.append((nn, fig.add_artist(plt.Line2D([x, x + 0.035], [0.789, 0.789], lw=1, color="#5d5e5a",
+                                                    solid_capstyle="butt", transform=fig.transFigure))))
         fig.text(x + 0.04, 0.789, f"{nn}", fontsize=8.3, color=INK2, va="center")
     clock = fig.text(0.94, 0.965, "", fontsize=30, fontweight=800, family=P.HEAD, ha="right", va="top", color=INK)
 
@@ -401,8 +417,16 @@ def main():
     cut = np.cumsum(npt)[:-1]
     npc = len(npt)
     # tracks ON TOP of the bands: each direction's band visibly grows out of its own track, also inside a bulge
-    ax.add_collection(LineCollection(np.split(PP, cut), linewidths=0.5 * max(sc, 0.8), colors=COL_NET,
-                                     capstyle="butt", zorder=6))
+    lc_net = LineCollection(np.split(PP, cut), capstyle="butt", zorder=6)
+    ax.add_collection(lc_net)
+
+    def apply_style(name):
+        st.clear(); st.update(STYLES[name])
+        lc_net.set_color(st["net"]); lc_net.set_linewidth(st["net_lw"] * max(sc, 0.8))
+        for nn, ln in wkeys:
+            ln.set_linewidth(float(band_w(nn, st)) * wk * sc)
+
+    apply_style(styles[0])
     # thin edge in the face colour closes the hairline seams between neighbouring pieces (opaque: no darker seams)
     pc_band = PolyCollection([], linewidths=0.3, zorder=4)
     ax.add_collection(pc_band)
@@ -438,10 +462,16 @@ def main():
     def draw(i):
         vs = geo["M_slow"] @ S_SLOW[:, i].astype(np.float32)                            # s/100 m per point, smoothed along track
         vr = geo["M_stop"] @ S_STOP[:, i].astype(np.float32)
-        ws = np.minimum(vs * W_PT * wk, W_CAP * wk) * sc
-        wr = np.minimum(vr * W_PT * wk, W_CAP * wk) * sc
+        if st["per_band"]:
+            ws, wr = band_w(vs, st) * wk * sc, band_w(vr, st) * wk * sc
+        else:                                   # knee on the TOTAL loss, split red / blue in proportion
+            vt = np.clip(vs, 0, None) + np.clip(vr, 0, None)
+            wt = band_w(vt, st) * wk * sc
+            ws = wt * np.clip(vs, 0, None) / np.maximum(vt, 1e-6)
+            wr = wt - ws
         cs = np.bincount(pc_id, ws, npc) / npt; cr = np.bincount(pc_id, wr, npc) / npt
-        e0, e1, e2 = edge(GAP_PT + 0 * ws), edge(GAP_PT + ws), edge(GAP_PT + ws + wr)
+        g = st["gap"] * max(sc, 0.8)
+        e0, e1, e2 = edge(g + 0 * ws), edge(g + ws), edge(g + ws + wr)
         col_s = RAMP_SLOW(NORM_SLOW(np.bincount(pc_id, vs, npc) / npt))
         col_r = RAMP_STOP(NORM_STOP(np.bincount(pc_id, vr, npc) / npt))
         # biggest bands first (underneath): a thin crossing band stays visible on top of a junction bulge;
@@ -466,14 +496,17 @@ def main():
     if a.stills:
         for s in a.stills.split(","):
             h, mm = map(int, s.split(":"))
-            draw(int(np.flatnonzero(fmins == h * 60 + mm)[0]))
-            fo = outdir / f"tram_still_{tag}{a.view}_{h:02d}{mm:02d}.png"
-            fig.savefig(fo, dpi=135, facecolor=A_BG); print("  ", fo.name)
+            for sn in styles:
+                apply_style(sn)
+                draw(int(np.flatnonzero(fmins == h * 60 + mm)[0]))
+                stag = f"_{sn}" if a.styles else ""
+                fo = outdir / f"tram_still_{C.DATE}_{tag}{a.view}{stag}_{h:02d}{mm:02d}.png"
+                fig.savefig(fo, dpi=135, facecolor=A_BG); print("  ", fo.name)
         return
     fr = [int(np.flatnonzero(fmins == t)[0]) for t in range(T0, T1 + 1, BA.STEP_MIN)]
     plt.rcParams["animation.ffmpeg_path"] = FFMPEG
     writer = animation.FFMpegWriter(fps=FPS, codec="libx264", bitrate=6000, extra_args=["-pix_fmt", "yuv420p"])
-    out = outdir / f"tramwaje_{tag}{a.view}.mp4"
+    out = outdir / f"tramwaje_{C.DATE}_{tag}{a.view}.mp4"
     animation.FuncAnimation(fig, draw, frames=fr, blit=False).save(str(out), writer=writer, dpi=135,
                                                                    savefig_kwargs={"facecolor": A_BG})
     print("wrote", out, f"({len(fr)} frames, {len(fr) / FPS:.0f} s)")

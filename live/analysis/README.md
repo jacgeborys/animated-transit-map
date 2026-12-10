@@ -376,6 +376,11 @@ What a frame shows (final state 7.12.2026):
 `match_trips.py`, `network.py`, `near_side.py`, `slow_running.py` (its `slowrun_bins_` cache). ~30 s prep, ~5–10 min
 render → `_output/tram/anim/tramwaje_<view>.mp4` (git-ignored), stills `tram_still_<view>_HHMM.png`.
 Shares `pool_matrix()`, `cell_paths()`, `draw_roads()`, smoothing constants and the frame layout with `bus_anim.py`.
+**Spotlight look (10.12):** `STYLES["spot"]` (default; `--styles now,spot` renders both as stills): band width from the
+TOTAL loss through a soft knee w = 0.28 * (v - 3 (1 - exp(-v/3))) pt, cap 14 (2 s/100 m: 0.6 -> 0.15 pt; 10: 3.0 -> 2.0;
+40: 12 -> 10.4), split red/blue in proportion - everyday losses fade, real problems keep their rank but bulge less;
+white 0.9 pt track centreline on top, bands start at its edge. Files carry the date: `tramwaje_<date>_<view>.mp4`,
+`tram_still_<date>_<view>[_style]_HHMM.png`. 9.12: 97 % of fixes matched, 6,868 / 7,160 trips observed.
 
 Why not the bus method: trams lose time to signals and restrictions ALL DAY, so "speed vs the stretch's fastest
 hours" would normalise Most Gdański away. Reference = perfect LOCAL conditions: the ideal run of `slow_running.py`
