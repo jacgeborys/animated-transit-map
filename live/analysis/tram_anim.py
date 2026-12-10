@@ -87,7 +87,8 @@ for _pal in ("spotlight", "magma", "plasma", "viridis", "coral-teal", "mint-cora
              "magma-blue2", "magma-blue3",
              "lin-rocket", "lin-magma", "lin-mako", "lin-navy", "lin-cividis", "lin-viridis"):
     STYLES[f"speed-{_pal}"] = dict(STYLES["speed"], pal=_pal)                  # --styles speed-magma,...
-for _pal in ("rocket", "mako", "inferno", "ocean", "aurora", "dusk"):
+for _pal in ("rocket", "mako", "inferno", "ocean", "aurora", "dusk", "red-violet-blue", "red-amber-blue",
+             "red-grey-blue"):
     STYLES[f"speed-rich-{_pal}"] = dict(STYLES["speed"], pal=f"rich-{_pal}", outline="#efeee9", outline_w=1.1)
 # legend per speed-map variant: title, explanation, width-key values, unit
 PACE_TXT = {"pace": ("Czas przejazdu 100 m, na każdy tramwaj", "grubość = sekundy na 100 m; z postojami na światłach\n"
@@ -145,6 +146,10 @@ SPEED_PALS = {
     "rich-ocean": LinearSegmentedColormap.from_list("rich-ocean", ['#001127', '#00223b', '#02334e', '#014560', '#08596f', '#016d7e', '#028387', '#09998c', '#33af84', '#76c078', '#b1cf71']),
     "rich-aurora": LinearSegmentedColormap.from_list("rich-aurora", ['#00112a', '#001f4a', '#0e2a70', '#36358a', '#703891', '#9f3b92', '#c6448a', '#e2587f', '#f57375', '#fb9471', '#fbb578']),
     "rich-dusk": LinearSegmentedColormap.from_list("rich-dusk", ['#001320', '#01223c', '#02305e', '#203c82', '#5b4391', '#8c4899', '#b65099', '#d66093', '#ef758e', '#fd918f', '#ffb19d']),
+    # red -> blue, lightness linear L* 22 (dark but still red) -> 79
+    "rich-red-violet-blue": LinearSegmentedColormap.from_list("rich-red-violet-blue", ['#6b0e18', '#840b29', '#9e073d', '#b60556', '#be2e7c', '#bf4ca2', '#b669c4', '#a486df', '#939ff1', '#83b7f8', '#87ccf7']),
+    "rich-red-amber-blue": LinearSegmentedColormap.from_list("rich-red-amber-blue", ['#6f0312', '#860b17', '#9d141a', '#b41e1e', '#be3e1d', '#c6571e', '#c77133', '#c08a5a', '#aba584', '#a8b8b0', '#83cdf0']),
+    "rich-red-grey-blue": LinearSegmentedColormap.from_list("rich-red-grey-blue", ['#700015', '#821425', '#932435', '#a43347', '#ab4964', '#a16783', '#978093', '#9892ae', '#92a6c5', '#8eb9de', '#82cdf5']),
 }
 STYLE = "spot"
 
