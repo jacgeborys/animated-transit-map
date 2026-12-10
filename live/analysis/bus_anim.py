@@ -49,7 +49,6 @@ CLOSE_MIN_SCHED_H = 4          # closure: >= this many buses/hour SCHEDULED ...
 CLOSE_MAX_SHARE = 0.2          # ... but < 20 % of them observed ...
 CLOSE_MIN_MIN = 30             # ... for >= 30 minutes, agreed by >= 60 % of the pooled neighbours
 CLOSED_COL = "#ecece8"              # closed stretch: solid pale grey, lighter than the background = "switched off"
-PLANNED_COL = "#d8d8d3"             # planned closure (timetable skips the street): quieter grey, thin
 HOLD_MIN = 60                   # keep the last measured colour this long when no bus passes
 STEP_MIN = 1
 T0 = 5 * 60
@@ -86,7 +85,7 @@ if DARK:
     # lightness RISES towards "stuck" (index 0 = stuck, as for the grey ramp): pale yellow ... deep indigo
     RAMP_STUCK = LinearSegmentedColormap.from_list("stuck_dark", ["#fff3c4", "#ffd35a", "#fb8a3c", "#e8475c", "#b02f8a",
                                                                   "#6a2c91", "#2c3170"])
-    NODATA, CLOSED_COL, PLANNED_COL = "#2e3038", "#4b4e58", "#3a3c44"
+    NODATA, CLOSED_COL = "#2e3038", "#4b4e58"
     A_BG, A_NET, A_WATER, A_RULE = "#0e0f14", "#1d1f26", "#16202c", "#2a2c34"
     INK, INK2 = "#f1f1f3", "#b4b6be"
     K_WKEY, K_FOOT, K_FILL, K_LINE, K_CB = "#9a9ca5", "#7d808a", "#4a2346", "#ff6a7a", "prędkość wobec jazdy bez korków (jasne = stoi)"
@@ -95,7 +94,7 @@ if DARK:
 
 def width(nb):
     return LW_0 + LW_K * np.power(np.clip(nb, 0, LW_CAP), LW_P)
-AX_RATIO = 0.600 * 10 / (0.96 * 8)          # map axes height / width (figure 8 x 10 in)
+AX_RATIO = 0.612 * 10 / (0.96 * 8)          # map axes height / width (figure 8 x 10 in)
 # view -> (centre x, centre y, half width m, line-width scale); "mid" = centre extended north past Most Grota
 VIEWS = {"centre": (637600, 487600, 4200, 1.0), "mid": (637600, 489140, 6471, 0.85), "city": None}
 
@@ -387,7 +386,7 @@ if not DARK:
     # (a dark casing made every line a heavy tube).
     _STOPS = (0.0, 0.2, 0.4, 0.58, 0.76, 1.0)
     _SPOT = dict(bg="#cfcec9", rule="#c0c0bb", green="#c2cbb9", bld="#c9c8c3", nodata="#f1ebe6", water="#a9bdcb",
-                 roads={1: "#e4e2dc", 2: "#e4e2dc", 3: "#dfded8", 4: "#dbdad5", 5: "#d6d5d0"}, closed="#8e8e89", planned="#adaca7",
+                 roads={1: "#e4e2dc", 2: "#e4e2dc", 3: "#dfded8", 4: "#dbdad5", 5: "#d6d5d0"}, closed="#8e8e89",
                  ramp=LinearSegmentedColormap.from_list("spotlight", list(zip(_STOPS, [
                      "#1e0508", "#7a0f1d", "#d0262c", "#ec7462", "#ecd6cc", "#f1ebe6"]))),
                  fill="#f2b8ad", line="#b0122c", casing="#ffffff", casing_w=0.2)
@@ -817,7 +816,7 @@ def _render(a, bgs, pals, segs, idx, R, NBH, fmins, CL, SCHH, stuck_f, W):
         fig.text(x + 0.047, 0.818, f"{n}", fontsize=8.3, color=INK2, va="center")
     clock = fixed_clock(fig, 0.94, 0.965, dict(fontsize=30, fontweight=800, family=HEAD, va="top", color=INK))
 
-    ax = fig.add_axes([0.02, 0.175, 0.96, 0.600]); ax.set_aspect("equal"); ax.axis("off"); ax.set_facecolor(A_BG)
+    ax = fig.add_axes([0.02, 0.175, 0.96, 0.612]); ax.set_aspect("equal"); ax.axis("off"); ax.set_facecolor(A_BG)
     n0 = len(ax.collections)
     if len(water):
         water.plot(ax=ax, color=A_WATER, linewidth=0, zorder=1)
@@ -838,18 +837,11 @@ def _render(a, bgs, pals, segs, idx, R, NBH, fmins, CL, SCHH, stuck_f, W):
     ax.add_collection(lcc)
     lcc_key = fig.add_artist(plt.Line2D([0.56, 0.60], [0.800, 0.800], lw=1.6, color=CLOSED_COL,
                               transform=fig.transFigure))
-    fig.text(0.607, 0.800, "brak autobusów mimo rozkładu (zamknięcie, objazd)", fontsize=8, color=INK2, va="center")
-    # planned closure (today's timetable skips a street buses normally take): solid, quieter grey than an unplanned
-    # one, thin, under the lines (dashes looked messy where the two directions / several lines overlap)
-    plan = planned_closures()
-    lcp = LineCollection(plan, linewidths=1.1 * lw_scale, colors=PLANNED_COL,
-                         capstyle="butt", zorder=2.7)
+    fig.text(0.607, 0.800, "wyjątkowo brak autobusów (zamknięcie, objazd)", fontsize=8, color=INK2, va="center")
+    # planned closure (today's timetable skips a street buses normally take) drawn exactly like an unplanned one
+    # (scheduled but no buses): one legend entry "wyjatkowo brak autobusow" - two greys + two rows were too much
+    lcp = LineCollection(planned_closures(), linewidths=1.6 * lw_scale, colors=CLOSED_COL, capstyle="butt", zorder=2.7)
     ax.add_collection(lcp)
-    lcp_key = None
-    if plan:
-        lcp_key = fig.add_artist(plt.Line2D([0.56, 0.60], [0.786, 0.786], lw=1.1, color=PLANNED_COL, solid_capstyle="butt",
-                                            transform=fig.transFigure))
-        fig.text(0.607, 0.786, "dziś planowo bez autobusów (objazd)", fontsize=8, color=INK2, va="center")
     ax.set_xlim(bounds[0], bounds[2]); ax.set_ylim(bounds[1], bounds[3])
     want = {"parks"} if any(b != "none" for b in bgs) else set()
     if any("bld" in b for b in bgs):
@@ -898,9 +890,7 @@ def _render(a, bgs, pals, segs, idx, R, NBH, fmins, CL, SCHH, stuck_f, W):
         cbim.set_cmap(p["ramp"])
         sfill.set_color(p["fill"]); sline.set_color(p["line"])
         lcc.set_color(p.get("closed", CLOSED_COL)); lcc_key.set_color(p.get("closed", CLOSED_COL))
-        lcp.set_color(p.get("planned", PLANNED_COL))
-        if lcp_key is not None:
-            lcp_key.set_color(p.get("planned", PLANNED_COL))
+        lcp.set_color(p.get("closed", CLOSED_COL))
         for ke in key_edges:                                    # width key shows the same edge as the map lines
             ke.set_color(p.get("casing", "none")); ke.set_linewidth(ke.base_w + 2 * p.get("casing_w", 0) * lw_scale)
         sx.grid(axis="y", color=p["rule"], lw=0.5)
