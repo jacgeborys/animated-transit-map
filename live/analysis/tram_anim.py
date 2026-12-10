@@ -98,6 +98,8 @@ LABELS = [("Most Gdański\n20 km/h zamiast 50", 637165, 490236, (28, 4)),
           ("Puławska × Rakowiecka", "Puławska × Rakowiecka × Goworka", None, (24, -14))]
 # same light look as the bus map (bus_anim spotlight palette): background, graded roads, water, parks, buildings
 SP = BA._SPOT
+# streets one step greyer than on the bus map (closer to the background): the white tracks stand out more
+TRAM_ROADS = {1: "#dcdad4", 2: "#dcdad4", 3: "#d8d7d1", 4: "#d5d4cf", 5: "#d2d1cc"}
 A_BG, A_WATER, A_RULE = SP["bg"], SP["water"], SP["rule"]
 
 
@@ -400,9 +402,10 @@ def main():
     ax = fig.add_axes(MAP_AX); ax.set_aspect("equal"); ax.axis("off"); ax.set_facecolor(A_BG)
 
     # legend box ON the map, in whichever corner covers the fewest track points (figure coords)
-    lw_, lh_ = 0.42, 0.15
-    m0, m1 = MAP_AX[1] + 0.012, MAP_AX[1] + MAP_AX[3] - 0.012
-    corners = [(0.02, m0), (0.98 - lw_, m0), (0.02, m1 - lh_), (0.98 - lw_, m1 - lh_)]
+    # flush into the corner (an inset box left an empty strip at the edge while covering a line further in)
+    lw_, lh_ = 0.415, 0.145
+    m0, m1 = MAP_AX[1], MAP_AX[1] + MAP_AX[3]
+    corners = [(0, m0), (1 - lw_, m0), (0, m1 - lh_), (1 - lw_, m1 - lh_)]
 
     def covered(c):
         fx = lambda u: bounds[0] + (u - MAP_AX[0]) / MAP_AX[2] * (bounds[2] - bounds[0])
@@ -420,7 +423,7 @@ def main():
             label_pts.append((x + (ox * sc + 20 * f_) * mpp * (f_ > 0), y + oy * sc * mpp * (f_ > 0)))
     label_pts = np.array(label_pts, float).reshape(-1, 2)
     lx, ly = min(corners, key=covered)
-    fig.add_artist(matplotlib.patches.FancyBboxPatch((lx, ly), lw_, lh_, boxstyle="round,pad=0,rounding_size=0.008",
+    fig.add_artist(matplotlib.patches.FancyBboxPatch((lx, ly), lw_, lh_, boxstyle="square,pad=0",
                                                      transform=fig.transFigure, facecolor=A_BG, alpha=0.9,
                                                      edgecolor="none", zorder=8))
     tx, ty = lx + 0.015, ly + lh_ - 0.013
@@ -445,7 +448,7 @@ def main():
     if len(water):
         water.plot(ax=ax, color=A_WATER, linewidth=0, zorder=1)
     for h, c in BA.draw_roads(ax, bounds).items():
-        c.set_color(SP["roads"][h])
+        c.set_color(TRAM_ROADS[h])
     bgl = BA.basemap_layers(fig, ax, bounds, ("parks", "bld"))           # rasterised once
     for key, col in (("parks", SP["green"]), ("bld", SP["bld"])):
         arr = np.asarray(bgl[key].get_array()).copy()
