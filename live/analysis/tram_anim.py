@@ -415,7 +415,8 @@ def main():
     # compact header (10.12): title left, clock + date stacked right; explanation + keys moved into a box ON the map
     fig.text(0.05, 0.982, f"Gdzie tracą czas\nlinie {', '.join(glines)}" if a.group else "Gdzie tracą czas\nwarszawskie tramwaje",
              fontsize=20, fontweight=800, family=P.HEAD, va="top", color=INK, linespacing=1.05)
-    clock = fig.text(0.95, 0.982, "", fontsize=28, fontweight=800, family=P.HEAD, ha="right", va="top", color=INK)
+    # fixed character slots (as bus_anim): right-aligned text changed width every minute and the hour jumped
+    clock = BA.fixed_clock(fig, 0.95, 0.982, dict(fontsize=28, fontweight=800, family=P.HEAD, va="top", color=INK))
     fig.text(0.95, 0.928, (f"Tramwaje przez {gname} · " if a.group else "") + C.day_label(cap=True), fontsize=9.5,
              color=INK2, ha="right", va="top")
 
@@ -559,9 +560,10 @@ def main():
         cols = np.array(cols).reshape(-1, 4)
         pc_band.set_verts(verts); pc_band.set_facecolor(cols); pc_band.set_edgecolor(cols)
         t = fmins[i]
-        clock.set_text(f"{t // 60}:{t % 60:02d}")
+        for c_, ch in zip(clock, f"{t // 60:>2}:{t % 60:02d}"):
+            c_.set_text(ch.strip())
         cur.set_xdata([t / 60, t / 60])
-        return pc_band, clock, cur
+        return (pc_band, *clock, cur)
 
     outdir = C.OUT / "anim"
     outdir.mkdir(parents=True, exist_ok=True)

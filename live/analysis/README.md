@@ -400,7 +400,7 @@ trams barely stand there (~3 s/tram); now mostly blue. City-wide 9.12: red 175 -
 (< N m between fixes ~10 s apart) outside a platform, blue = all other loss vs the static ideal, no speed thresholds,
 no braking attribution, no near-side estimate | `one` = obs5 total in one colour. 9.12 totals (tram-h/day): model
 red ~820 (425 standing + 106 crawl/braking + ~290 near-side estimate) / blue 277; obs15 420 / 385; obs5 323 / 438;
-one 761. Stills `tram_still_<date>_<view>_<split>_HHMM.png`.
+one 761. Stills `tram_still_<date>_<view>_<split>_HHMM.png`. Clock in fixed character slots (`bus_anim.fixed_clock`).
 
 Why not the bus method: trams lose time to signals and restrictions ALL DAY, so "speed vs the stretch's fastest
 hours" would normalise Most Gdański away. Reference = perfect LOCAL conditions: the ideal run of `slow_running.py`
