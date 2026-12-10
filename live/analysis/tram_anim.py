@@ -89,9 +89,11 @@ GROUPS = {"marszalkowska": ("Marszałkowską", ["4", "15", "16", "18"]),
 GROUP_W = 1.6                  # band width factor in group mode
 # trams: centre view reaches ~400 m further south than the bus one (Puławska × Rakowiecka, Grójecka × Banacha area)
 TVIEWS = dict(VIEWS, centre=(637600, 487400, 4460, 1.0))
+# layout (10.12): map full width and 79 % of the height (Warsaw is vertical; was 0.96 x 0.592 under a tall header)
+MAP_AX = [0.0, 0.118, 1.0, 0.792]
 # static labels: (text, x or junction name, y or None, label offset in points)
 LABELS = [("Most Gdański\n20 km/h zamiast 50", 637165, 490236, (28, 4)),
-          ("wiadukt Al. Jerozolimskich\n(Muzeum Narodowe – Most Poniatowskiego)\n28–30 km/h", 638750, 487290, (6, -46)),
+          ("wiadukt Al. Jerozolimskich\n28–30 km/h", 638750, 487290, (6, -36)),
           ("Rondo Dmowskiego", "Rondo Dmowskiego × Al. Jerozolimskie", None, (-70, -36)),
           ("Puławska × Rakowiecka", "Puławska × Rakowiecka × Goworka", None, (24, -14))]
 # same light look as the bus map (bus_anim spotlight palette): background, graded roads, water, parks, buildings
@@ -374,46 +376,72 @@ def main():
     print(f"s/100 m at 8:00 p50/p90/p99/max  stops {q(S_STOP)}  slow {q(S_SLOW)}; "
           f"city-wide at 8:00: stops {st_stop[i8]:.0f}, slow {st_slow[i8]:.0f} trams")
 
+    tr = MAP_AX[3] * 10 / (MAP_AX[2] * 8)                                  # map height / width
     if TVIEWS[a.view]:
-        cx, cy, half, sc = TVIEWS[a.view]
-        bounds = (cx - half, cy - half * AX_RATIO, cx + half, cy + half * AX_RATIO)
+        cx, cy, half, sc = TVIEWS[a.view]                                  # same width as before, taller
+        bounds = (cx - half, cy - half * tr, cx + half, cy + half * tr)
     else:
-        allp = geo["P"]
-        # fitted to the WHOLE tram network + 300 m (percentiles 1-99 cut the line ends off); the tram map axes are
-        # 0.592 high (bounds trimmed below), so fit the height against that ratio
-        (x0, y0), (x1, y1) = allp.min(0), allp.max(0)
-        wd = max(x1 - x0 + 600, (y1 - y0 + 600) / (AX_RATIO * 0.592 / 0.612))
-        bounds = ((x0 + x1) / 2 - wd / 2, (y0 + y1) / 2 - wd * AX_RATIO / 2, (x0 + x1) / 2 + wd / 2, (y0 + y1) / 2 + wd * AX_RATIO / 2)
+        # fitted to the WHOLE tram network + 300 m (percentiles 1-99 cut the line ends off)
+        (x0, y0), (x1, y1) = geo["P"].min(0), geo["P"].max(0)
+        wd = max(x1 - x0 + 600, (y1 - y0 + 600) / tr)
+        bounds = ((x0 + x1) / 2 - wd / 2, (y0 + y1) / 2 - wd * tr / 2, (x0 + x1) / 2 + wd / 2, (y0 + y1) / 2 + wd * tr / 2)
         sc = 0.6
-    mpp = (bounds[2] - bounds[0]) / (0.96 * 8 * 72)                         # metres per point on the map
+    mpp = (bounds[2] - bounds[0]) / (MAP_AX[2] * 8 * 72)                    # metres per point on the map
     water = P.context_layers(bounds)
 
     fig = plt.figure(figsize=(8, 10), dpi=135, facecolor=A_BG)
-    fig.text(0.06, 0.965, f"Gdzie tracą czas\nlinie {', '.join(glines)}" if a.group else "Gdzie tracą czas\nwarszawskie tramwaje", fontsize=24, fontweight=800, family=P.HEAD,
-             va="top", color=INK, linespacing=1.1)
-    fig.text(0.06, 0.884, (f"Tramwaje przez {gname} · " if a.group else "") + C.day_label(cap=True), fontsize=10.5, color=INK2, va="top")
-    fig.text(0.06, 0.848, "Strata czasu wobec jazdy w idealnych warunkach na danym odcinku "
-             "(50 km/h, łuki, rozjazdy, hamowanie na przystankach).\nKażdy kierunek po swojej prawej stronie toru; "
-             "grubość = sekundy straty na 100 m, na każdy tramwaj.", fontsize=8.4, color=INK2, va="top", linespacing=1.3)
+    # compact header (10.12): title left, clock + date stacked right; explanation + keys moved into a box ON the map
+    fig.text(0.05, 0.982, f"Gdzie tracą czas\nlinie {', '.join(glines)}" if a.group else "Gdzie tracą czas\nwarszawskie tramwaje",
+             fontsize=20, fontweight=800, family=P.HEAD, va="top", color=INK, linespacing=1.05)
+    clock = fig.text(0.95, 0.982, "", fontsize=28, fontweight=800, family=P.HEAD, ha="right", va="top", color=INK)
+    fig.text(0.95, 0.928, (f"Tramwaje przez {gname} · " if a.group else "") + C.day_label(cap=True), fontsize=9.5,
+             color=INK2, ha="right", va="top")
+
+    ax = fig.add_axes(MAP_AX); ax.set_aspect("equal"); ax.axis("off"); ax.set_facecolor(A_BG)
+
+    # legend box ON the map, in whichever corner covers the fewest track points (figure coords)
+    lw_, lh_ = 0.42, 0.15
+    m0, m1 = MAP_AX[1] + 0.012, MAP_AX[1] + MAP_AX[3] - 0.012
+    corners = [(0.02, m0), (0.98 - lw_, m0), (0.02, m1 - lh_), (0.98 - lw_, m1 - lh_)]
+
+    def covered(c):
+        fx = lambda u: bounds[0] + (u - MAP_AX[0]) / MAP_AX[2] * (bounds[2] - bounds[0])
+        fy = lambda v: bounds[1] + (v - MAP_AX[1]) / MAP_AX[3] * (bounds[3] - bounds[1])
+        inside = lambda P_: ((P_[:, 0] > fx(c[0])) & (P_[:, 0] < fx(c[0] + lw_)) &
+                             (P_[:, 1] > fy(c[1])) & (P_[:, 1] < fy(c[1] + lh_)))
+        # a covered label (anchor or its text) weighs like 1000 track points
+        return int(inside(geo["P"]).sum()) + 1000 * int(inside(label_pts).sum())
+
+    label_pts = []
+    for _, x, y, (ox, oy) in ([] if a.group else LABELS):
+        if y is None:
+            x, y = J.loc[J.name == x, ["x", "y"]].to_numpy()[0]
+        for f_ in (0, 0.5, 1, 1.5, 2.5):                                    # anchor -> along the text block
+            label_pts.append((x + (ox * sc + 20 * f_) * mpp * (f_ > 0), y + oy * sc * mpp * (f_ > 0)))
+    label_pts = np.array(label_pts, float).reshape(-1, 2)
+    lx, ly = min(corners, key=covered)
+    fig.add_artist(matplotlib.patches.FancyBboxPatch((lx, ly), lw_, lh_, boxstyle="round,pad=0,rounding_size=0.008",
+                                                     transform=fig.transFigure, facecolor=A_BG, alpha=0.9,
+                                                     edgecolor="none", zorder=8))
+    tx, ty = lx + 0.015, ly + lh_ - 0.013
+    kw = dict(color=INK2, va="top", zorder=9, transform=fig.transFigure)
+    fig.text(tx, ty, "Sekundy straty na 100 m, na każdy tramwaj", fontsize=8.2, fontweight=700, **dict(kw, color=INK))
+    fig.text(tx, ty - 0.017, "wobec idealnego przejazdu: 50 km/h z uwzględnieniem\nłuków, rozjazdów i hamowania "
+             "na przystankach.\nKażdy kierunek po prawej stronie toru.", fontsize=7.3, linespacing=1.25, **kw)
     for j, (ramp, lab) in enumerate([(RAMP_STOP, "zatrzymania: czerwone światła, hamowanie i ruszanie"),
                                      (RAMP_SLOW, "wolna jazda: ograniczenia prędkości, wleczenie się")]):
-        y = 0.808 - j * 0.019
+        y = ty - 0.073 - j * 0.0165
         for q in range(4):                                                  # light -> deep swatch
-            fig.add_artist(plt.Line2D([0.06 + q * 0.01, 0.07 + q * 0.01], [y, y], lw=5, color=ramp(q / 3),
-                                      solid_capstyle="butt", transform=fig.transFigure))
-        fig.text(0.11, y, lab, fontsize=8.4, color=INK2, va="center")
-    fig.text(0.66, 0.808, "s / 100 m", fontsize=8.4, color=INK2, va="center")
+            fig.add_artist(plt.Line2D([tx + q * 0.009, tx + 0.009 + q * 0.009], [y, y], lw=5, color=ramp(q / 3),
+                                      solid_capstyle="butt", transform=fig.transFigure, zorder=9))
+        fig.text(tx + 0.045, y, lab, fontsize=7.6, **dict(kw, va="center"))
     wkeys = []
+    yk = ty - 0.073 - 2 * 0.0165 - 0.004
     for j, nn in enumerate((5, 10, 20)):
-        x = 0.66 + j * 0.095
-        wkeys.append((nn, fig.add_artist(plt.Line2D([x, x + 0.035], [0.789, 0.789], lw=1, color="#5d5e5a",
+        x = tx + j * 0.075
+        wkeys.append((nn, fig.add_artist(plt.Line2D([x, x + 0.03], [yk, yk], lw=1, color="#5d5e5a", zorder=9,
                                                     solid_capstyle="butt", transform=fig.transFigure))))
-        fig.text(x + 0.04, 0.789, f"{nn}", fontsize=8.3, color=INK2, va="center")
-    clock = fig.text(0.94, 0.965, "", fontsize=30, fontweight=800, family=P.HEAD, ha="right", va="top", color=INK)
-
-    ax = fig.add_axes([0.02, 0.175, 0.96, 0.592]); ax.set_aspect("equal"); ax.axis("off"); ax.set_facecolor(A_BG)
-    bounds = (bounds[0], (bounds[1] + bounds[3]) / 2 - (bounds[3] - bounds[1]) * 0.592 / 0.612 / 2,
-              bounds[2], (bounds[1] + bounds[3]) / 2 + (bounds[3] - bounds[1]) * 0.592 / 0.612 / 2)
+        fig.text(x + 0.035, yk, f"{nn} s", fontsize=7.6, **dict(kw, va="center"))
     if len(water):
         water.plot(ax=ax, color=A_WATER, linewidth=0, zorder=1)
     for h, c in BA.draw_roads(ax, bounds).items():
@@ -450,21 +478,21 @@ def main():
                         arrowprops=dict(arrowstyle="-", color=INK, lw=0.6, shrinkA=0, shrinkB=3))
     ax.set_xlim(bounds[0], bounds[2]); ax.set_ylim(bounds[1], bounds[3])
 
-    sx = fig.add_axes([0.08, 0.065, 0.86, 0.075])
+    sx = fig.add_axes([0.07, 0.044, 0.88, 0.05])
     tt = fmins / 60
     sx.stackplot(tt, st_slow, st_stop, colors=["#8fb0ee", "#f08a8e"], lw=0)
     sx.plot(tt, st_slow, color=COL_SLOW, lw=1.1)
     sx.plot(tt, st_slow + st_stop, color=COL_STOP, lw=1.1)
     cur = sx.axvline(T0 / 60, color=INK, lw=1.2)
     sx.set_xlim(T0 / 60, T1 / 60); sx.set_ylim(0, (st_stop + st_slow).max() * 1.15)
-    sx.set_xticks(range(6, 24, 2)); sx.set_xticklabels([f"{h}:00" for h in range(6, 24, 2)], fontsize=8)
-    sx.tick_params(axis="y", labelsize=7.5, length=0); sx.tick_params(axis="x", length=0)
+    sx.set_xticks(range(6, 24, 2)); sx.set_xticklabels([f"{h}:00" for h in range(6, 24, 2)], fontsize=7.5)
+    sx.tick_params(axis="y", labelsize=7, length=0, pad=2); sx.tick_params(axis="x", length=0, pad=2)
     for s in sx.spines.values():
         s.set_visible(False)
     sx.grid(axis="y", color=A_RULE, lw=0.5); sx.set_facecolor(A_BG)
     sx.set_title((f"Linie {', '.join(glines)}" if a.group else "Cała sieć") + ": ile tramwajów naraz traci czas (czerwone: zatrzymania, niebieskie: wolna jazda)",
-                 fontsize=8.6, color=INK2, loc="left", pad=4)
-    fig.text(0.06, 0.012, "Dane: GPS tramwajów ZTM, rozkład GTFS (mkuran.pl), OpenStreetMap · " + C.day_label() + " · "
+                 fontsize=8, color=INK2, loc="left", pad=3)
+    fig.text(0.05, 0.006, "Dane: GPS tramwajów ZTM, rozkład GTFS (mkuran.pl), OpenStreetMap · " + C.day_label() + " · "
              "bez awarii > 8 min", fontsize=7.4, color="#5d5e5a", va="bottom")
 
     edge = lambda off_pt: np.split(PP + NN * (off_pt * mpp)[:, None], cut)

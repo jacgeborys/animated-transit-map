@@ -384,6 +384,12 @@ white 0.9 pt track centreline on top, bands start at its edge. Files carry the d
 Same light look as the bus map: `bus_anim._SPOT` background / graded roads / water + parks and buildings
 (`basemap_layers`, rasterised once); white track 1.0 pt. `--view city` is fitted to the WHOLE tram network + 300 m
 (min/max; the old 1-99 percentile cut line ends off). ~2.2 GB RAM per render: two views at a time with ~9 GB free.
+**Layout (10.12):** compact header (title 20 pt left; clock + date stacked right), map full width x 79 % of the height
+(`MAP_AX`; was 0.96 x 0.592 - Warsaw is vertical: same width, ~1 km more north and south in centre), explanation +
+keys in a box ON the map, placed automatically in the corner covering the fewest track points (a covered label counts
+1000; 9.12: centre bottom-left, mid / city top-right); slim timeline. Text: "Sekundy straty na 100 m, na każdy tramwaj
+- wobec idealnego przejazdu: 50 km/h z uwzględnieniem łuków, rozjazdów i hamowania na przystankach"; viaduct label
+without "Muzeum Narodowe - Most Poniatowskiego".
 
 Why not the bus method: trams lose time to signals and restrictions ALL DAY, so "speed vs the stretch's fastest
 hours" would normalise Most Gdański away. Reference = perfect LOCAL conditions: the ideal run of `slow_running.py`
