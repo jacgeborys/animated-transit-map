@@ -105,8 +105,8 @@ MAP_AX = [0.0, 0.118, 1.0, 0.792]
 # static labels: (text, x or junction name, y or None, label offset in points)
 LABELS = [("Most Gdański\n20 km/h zamiast 50", 637165, 490236, (28, 4)),
           ("wiadukt Al. Jerozolimskich\n28–30 km/h", 638750, 487290, (6, -36)),
-          ("Rondo Dmowskiego", "Rondo Dmowskiego × Al. Jerozolimskie", None, (-70, -36)),
-          ("Puławska × Rakowiecka", "Puławska × Rakowiecka × Goworka", None, (24, -14))]
+          # NE quadrant between Marszałkowska (north arm) and Al. Jerozolimskie (east arm): no track under the text
+          ("Rondo Dmowskiego", "Rondo Dmowskiego × Al. Jerozolimskie", None, (10, 46))]
 # same light look as the bus map (bus_anim spotlight palette): background, graded roads, water, parks, buildings
 SP = BA._SPOT
 # streets one step greyer than on the bus map (closer to the background): the white tracks stand out more
