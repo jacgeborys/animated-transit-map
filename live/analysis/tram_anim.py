@@ -90,11 +90,13 @@ for _pal in ("spotlight", "magma", "plasma", "viridis", "coral-teal", "mint-cora
 for _pal in ("rocket", "mako", "inferno", "ocean", "aurora", "dusk", "red-violet-blue", "red-amber-blue",
              "red-grey-blue"):
     STYLES[f"speed-rich-{_pal}"] = dict(STYLES["speed"], pal=f"rich-{_pal}", outline="#efeee9", outline_w=1.1)
+# chosen speed map (10.12): red (slow) -> violet -> light blue (fast), bands 1.5x wider than "speed"
+STYLES["speed-violet"] = dict(STYLES["speed-rich-red-violet-blue"], w=0.18)
 # legend per speed-map variant: title, explanation, width-key values, unit
 PACE_TXT = {"pace": ("Czas przejazdu 100 m, na każdy tramwaj", "grubość = sekundy na 100 m; z postojami na światłach\n"
                      "i w korku, bez postoju na przystankach.\n", (10, 30, 60), "s"),
             "speed": ("Prędkość tramwajów", "grubość i kolor = prędkość (km/h); z postojami na\n"
-                      "światłach i w korku, bez postoju na przystankach.\n", (10, 25, 40), "km/h"),
+                      "światłach i w korku, bez postoju na przystankach.\n", (10, 30, 50), "km/h"),
             "flat": ("Prędkość tramwajów", "kolor = prędkość (km/h); z postojami na światłach\n"
                      "i w korku, bez postoju na przystankach.\n", (), ""),
             "freq": ("Prędkość i liczba tramwajów", "kolor = prędkość; grubość = tramwajów na godzinę;\n"
@@ -106,7 +108,8 @@ PACE = METRIC == "pace"
 # diverging speed scale (RdYlBu, colour-blind safe): red = slow, pale yellow ~ 20 km/h, blue = fast
 RAMP_SPEED = LinearSegmentedColormap.from_list("speed", ["#a50026", "#e0462f", "#f98e52", "#f6d48b", "#b5d8e6",
                                                          "#6aa7cf", "#2c6aae", "#1b3d87"])
-NORM_SPEED = Normalize(5, 50)                                                 # km/h (5-40 saturated: 8:00 median = 40)
+NORM_SPEED = Normalize(5, 60)                                                 # km/h; 9.12 8:00: p10 17, p50 32, p90 53 -
+                                                                              # with 5-50, 15 % of the track sat at the top colour
 # speed palettes to compare (slow -> fast; 10.12): fast sections are the WIDE ones in the 'speed' variant, so the
 # fast end is light and the strong colours stay on the slow spots
 _cm = lambda name, a, b: LinearSegmentedColormap.from_list(name, matplotlib.colormaps[name](np.linspace(a, b, 9)))
@@ -471,7 +474,7 @@ def main():
     ap.add_argument("--styles", default="", help="stills only: band styles to compare, e.g. now,spot (STYLES)")
     a = ap.parse_args()
     # speed map default (10.12): width = speed, inferno with lightness linear L* 5 -> 79, light outline
-    styles = a.styles.split(",") if a.styles else ["speed-rich-inferno" if PACE else STYLE]
+    styles = a.styles.split(",") if a.styles else ["speed-violet" if PACE else STYLE]
     st = dict(STYLES[styles[0]])
     assert C.MODE == "tram", "tram mode only (unset TA_MODE)"
 
@@ -554,7 +557,7 @@ def main():
     keys = keys.get(SPLIT, [(RAMP_STOP, "postój poza przystankiem (GPS: tramwaj stoi)"),
                             (RAMP_SLOW, "wolniejsza jazda (tramwaj się porusza)")])
     if PACE:
-        keys = [(RAMP_SPEED, "prędkość: od 5 km/h i mniej do 50 km/h")]
+        keys = [(RAMP_SPEED, "prędkość: od 5 km/h i mniej do 60 km/h")]
     swatches, swatch_art = [], []
     for j, (ramp, lab) in enumerate(keys):
         y = ty - 0.073 - j * 0.0165
@@ -628,13 +631,13 @@ def main():
     if PACE:                                    # city-wide mean speed without platform dwell
         sp_ = 3.6 * np.convolve(d_tot, k15, mode="same")[f] / np.maximum(np.convolve(t_tot + sl_tot, k15, mode="same")[f], 1)
         st_stop, st_slow = sp_, np.zeros_like(sp_)
-        sx.fill_between(tt, sp_, color=SPEED_PALS["rich-inferno"](0.92), lw=0)
+        sx.fill_between(tt, sp_, color=SPEED_PALS["rich-red-violet-blue"](0.92), lw=0)
     elif SPLIT == "one":
         sx.fill_between(tt, st_slow + st_stop, color="#f08a8e", lw=0)
     else:
         sx.stackplot(tt, st_slow, st_stop, colors=["#8fb0ee", "#f08a8e"], lw=0)
         sx.plot(tt, st_slow, color=COL_SLOW, lw=1.1)
-    sx.plot(tt, st_slow + st_stop, color=SPEED_PALS["rich-inferno"](0.45) if PACE else COL_STOP, lw=1.1)
+    sx.plot(tt, st_slow + st_stop, color=SPEED_PALS["rich-red-violet-blue"](0.45) if PACE else COL_STOP, lw=1.1)
     cur = sx.axvline(T0 / 60, color=INK, lw=1.2)
     sx.set_xlim(T0 / 60, T1 / 60); sx.set_ylim(0, (st_stop + st_slow).max() * 1.15)
     sx.set_xticks(range(6, 24, 2)); sx.set_xticklabels([f"{h}:00" for h in range(6, 24, 2)], fontsize=7.5)
