@@ -93,6 +93,8 @@ for _pal in ("rocket", "mako", "inferno", "ocean", "aurora", "dusk", "red-violet
 # chosen speed map (10.12): red (slow) -> violet -> light blue (fast), bands 1.4x wider than "speed"
 STYLES["speed-violet"] = dict(STYLES["speed-rich-red-violet-blue"], w=0.168, outline_w=2.0,   # 1.4x; outline ~1 pt
                               net_lw=1.1)                                    # white track 1.1x
+# 11.12 (request from a tram operator): width = trams per hour, colour = speed, traffic-light green-yellow-red
+STYLES["speed-kursy"] = dict(STYLES["speed-violet"], pw="freq", pal="red-yellow-green", w=0.20)
 # legend per speed-map variant: title, explanation, width-key values, unit
 PACE_TXT = {"pace": ("Czas przejazdu 100 m, na każdy tramwaj", "grubość = sekundy na 100 m; z postojami na światłach\n"
                      "i w korku, bez postoju na przystankach.\n", (10, 30, 60), "s"),
@@ -101,7 +103,7 @@ PACE_TXT = {"pace": ("Czas przejazdu 100 m, na każdy tramwaj", "grubość = sek
             "flat": ("Prędkość tramwajów", "kolor = prędkość (km/h); z postojami na światłach\n"
                      "i w korku, bez postoju na przystankach.\n", (), ""),
             "freq": ("Prędkość i liczba tramwajów", "kolor = prędkość; grubość = tramwajów na godzinę;\n"
-                     "z postojami na światłach, bez postoju na przystankach.\n", (10, 25, 50), "/h")}
+                     "z postojami na światłach, bez postoju na przystankach.\n", (10, 20, 40), "/h")}
 # TA_METRIC (10.12): "loss" = time lost vs the ideal run (default); "pace" = how long a tram takes per 100 m (all
 # time except standing at platforms - dwell is passengers, not traffic), coloured by the speed it implies
 METRIC = os.environ.get("TA_METRIC", "loss")
@@ -153,6 +155,10 @@ SPEED_PALS = {
     # red -> blue, lightness linear L* 22 (dark but still red) -> 79
     "rich-red-violet-blue": LinearSegmentedColormap.from_list("rich-red-violet-blue", ['#6b0e18', '#840b29', '#9e073d', '#b60556', '#be2e7c', '#bf4ca2', '#b669c4', '#a486df', '#939ff1', '#83b7f8', '#87ccf7']),
     "rich-red-amber-blue": LinearSegmentedColormap.from_list("rich-red-amber-blue", ['#6f0312', '#860b17', '#9d141a', '#b41e1e', '#be3e1d', '#c6571e', '#c77133', '#c08a5a', '#aba584', '#a8b8b0', '#83cdf0']),
+    # traffic-light ramp (11.12): dark red (slow) -> orange -> yellow (~28 km/h, lightest) -> green (fast)
+    "red-yellow-green": LinearSegmentedColormap.from_list("ryg", [(0.0, "#7a0910"), (0.15, "#c4231c"), (0.30, "#ec6a1e"),
+                                                                  (0.42, "#f5b81c"), (0.55, "#e3d43a"), (0.70, "#8fc03d"),
+                                                                  (0.85, "#3f9a35"), (1.0, "#16642a")]),
     "rich-red-grey-blue": LinearSegmentedColormap.from_list("rich-red-grey-blue", ['#700015', '#821425', '#932435', '#a43347', '#ab4964', '#a16783', '#978093', '#9892ae', '#92a6c5', '#8eb9de', '#82cdf5']),
 }
 STYLE = "spot"
@@ -514,7 +520,8 @@ def main():
         pace = np.where(ok, 100 * TMs / np.maximum(Ds, 1e-9) + 100 * LSs / np.maximum(Ds, NBs * CELL), 0)
         S_STOP, S_SLOW = pace[:, None].astype(np.float16), (NBs / hours)[:, None].astype(np.float16)
         print(f"static {a.static}: {ok.sum():,} cells; speed p10/p50/p90 "
-              f"{np.percentile(360 / pace[ok], [10, 50, 90]).round(1)} km/h")
+              f"{np.percentile(360 / pace[ok], [10, 50, 90]).round(1)} km/h; trams/h p10/p50/p90/max "
+              f"{np.percentile(NBs[ok] / hours, [10, 50, 90, 100]).round(1)}")
     del tabs; gc.collect()
     f = (mins >= T0) & (mins <= T1)
     k15 = kernel(SIGMA_MIN)
@@ -762,7 +769,8 @@ def main():
         fig.text(0.95, 0.982, f"{h0}:{m0_:02d}–{h1}:{m1_:02d}", fontsize=24, fontweight=800, family=P.HEAD,
                  ha="right", va="top", color=INK)
         C.PNG.mkdir(parents=True, exist_ok=True)
-        fo = C.PNG / f"predkosc_{tag}{a.view}_{h0:02d}-{h1:02d}.png"
+        sfx = "_kursy" if st.get("pw") == "freq" else ""
+        fo = C.PNG / f"predkosc{sfx}_{tag}{a.view}_{h0:02d}-{h1:02d}.png"
         fig.savefig(fo, dpi=135, facecolor=A_BG); print("  ", fo)
         return
     if a.stills:

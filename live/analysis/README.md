@@ -415,6 +415,11 @@ predkosc_<view>_05-23.png` (totals over the window per cell: moving time / dista
 (meant for standing time) was also applied to the moving part and inflated speeds where trams only clip a cell (31
 km/h read as 126; p90 103 km/h) - now only standing time gets the floor; 9.12 p10/p50/p90 14 / 29 / 44 km/h. The
 speed VIDEOS rendered before the fix (`tramwaje_20261209_predkosc_*.mp4`) overstate speeds at such cells.
+**Trips variant (11.12, asked by a tram operator):** `--styles speed-kursy` = width = trams per hour (0.20 pt per
+tram/h, average over the window), colour = speed on a traffic-light ramp `red-yellow-green` (dark red 5 km/h ->
+yellow ~28-35 -> green 60). Rendered for the whole day and the morning peak: `--static 5:00-23:00` and
+`--static 7:00-9:00` -> `predkosc_kursy_<view>_05-23.png` / `_07-09.png`. 9.12 trams/h per direction p50/p90/max:
+day 17 / 28 / 44, peak 22 / 37 / 59 (0.30 pt per tram/h made the peak bands overlap).
 "Nails" at termini fixed the same day: the per-point speed smoothing (+-100 m along the track) averaged no-data cells
 (fewer than 3 trams/h, pace 0) into the pace, so pace -> 0 and speed -> 100+ km/h where data ends: wide pale bands
 tapering into the loops (Marymont, Sielce). Now a weighted average over cells WITH data only (no band below 30 %
