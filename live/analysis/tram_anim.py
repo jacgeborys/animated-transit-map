@@ -545,7 +545,7 @@ def points_map(fig, ax, a, sc, bounds, t_title, t_expl, swatch_art, wkeys, clock
         return o(p1, p2, p3) * o(p1, p2, p4) < 0 and o(p3, p4, p1) * o(p3, p4, p2) < 0
     for jj, r in TOP.iterrows():
         nm = r["name"].split(" × ")[0] if r["name"].startswith("Rondo ") else r["name"]   # roundabouts: own name only
-        txt = f"{nm}\n{r.tot:.0f} h / dobę"
+        txt = f"{r.tot:.0f} h"                  # hours only (11.12): names dropped, the legend says "godziny na dobę"
         w_ = 0.5 * fs * max(len(l_) for l_ in txt.split("\n")) + 2; h_ = 2.3 * fs + 2
         rad = np.sqrt(k * r.tot / np.pi)
         px, py = (r.x - bounds[0]) / mpp, (r.y - bounds[1]) / mpp
