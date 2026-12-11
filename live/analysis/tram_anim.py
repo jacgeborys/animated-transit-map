@@ -492,6 +492,7 @@ def frames(tabs, mins):
 PT_K = 40                       # bubble area, pt^2 per tram-hour standing per day (centre view; x sc^2)
 PT_MIN_H = 0.25                 # signals with less are left out
 PT_LABELS = {"centre": 8, "mid": 8, "city": 10}
+PT_LABEL_UP = ("Rondo Czterdziestolatka",)   # labels kept ABOVE their bubble (right one clashed with Rondo Dmowskiego)
 PT_LINE, PT_PLAT = "#9e0a14", "#f2a08f"
 PT_ALPHA = 0.5                  # slightly see-through: tracks and neighbours show under a bubble
 PT_CITY_ZOOM = 0.8              # city view of the stops map: 80 % of the network-fitted width
@@ -533,15 +534,24 @@ def points_map(fig, ax, a, sc, bounds, t_title, t_expl, swatch_art, wkeys, clock
         lo_x, hi_x = np.maximum(b[0], GX - GR), np.minimum(b[2], GX + GR)
         lo_y, hi_y = np.maximum(b[1], GY - GR), np.minimum(b[3], GY + GR)
         return float((np.clip(hi_x - lo_x, 0, None) * np.clip(hi_y - lo_y, 0, None)).sum())
-    boxes = []
-    for jj, r in G.head(PT_LABELS[a.view]).iterrows():
+    boxes, leaders = [], []
+    TOP = G.head(PT_LABELS[a.view])
+    TX, TY = (TOP.x.to_numpy() - bounds[0]) / mpp, (TOP.y.to_numpy() - bounds[1]) / mpp
+    TR, TJ = np.sqrt(k * TOP.tot.to_numpy() / np.pi), TOP.index.to_numpy()
+
+    def _cross(s1, s2):                         # proper intersection of two segments
+        o = lambda a_, b_, c_: np.sign((b_[0] - a_[0]) * (c_[1] - a_[1]) - (b_[1] - a_[1]) * (c_[0] - a_[0]))
+        p1, p2, p3, p4 = s1[:2], s1[2:], s2[:2], s2[2:]
+        return o(p1, p2, p3) * o(p1, p2, p4) < 0 and o(p3, p4, p1) * o(p3, p4, p2) < 0
+    for jj, r in TOP.iterrows():
         txt = f"{r['name']}\n{r.tot:.0f} h / dobę"
         w_ = 0.5 * fs * max(len(l_) for l_ in txt.split("\n")) + 2; h_ = 2.3 * fs + 2
         rad = np.sqrt(k * r.tot / np.pi)
         px, py = (r.x - bounds[0]) / mpp, (r.y - bounds[1]) / mpp
         best = None
-        for L in (10, 22, 36, 52):
-            for ang in range(0, 360, 30):
+        up = any(k_ in r["name"] for k_ in PT_LABEL_UP)
+        for L in ((10, 22, 36, 52, 70) if up else (10, 22, 36, 52)):
+            for ang in (range(45, 136, 15) if up else range(0, 360, 30)):
                 ca, sa = np.cos(np.radians(ang)), np.sin(np.radians(ang))
                 dx, dy = (rad + L) * ca, (rad + L) * sa
                 ha = "left" if ca > 0.3 else "right" if ca < -0.3 else "center"
@@ -550,12 +560,19 @@ def points_map(fig, ax, a, sc, bounds, t_title, t_expl, swatch_art, wkeys, clock
                 y0 = py + dy - (h_ / 2 if va == "center" else 0 if va == "bottom" else h_)
                 b = (x0, y0, x0 + w_, y0 + h_)
                 ntr = int(((TP[:, 0] > b[0]) & (TP[:, 0] < b[2]) & (TP[:, 1] > b[1]) & (TP[:, 1] < b[3])).sum())
-                cost = (40 * ntr + bub_cost(b) + 10 * sum(ov(b, o) for o in boxes) + 10 * ov(b, leg) + 3 * L
+                # the label must read as its OWN bubble's: no other labelled bubble nearer to the text anchor,
+                # and no leader crossing a leader already drawn
+                ax_, ay_ = px + dx, py + dy
+                near_other = bool((np.hypot(TX - ax_, TY - ay_) - TR < np.hypot(dx, dy) - rad)[TJ != jj].any())
+                seg = (px, py, ax_, ay_)
+                crosses = any(_cross(seg, o) for o in leaders)
+                cost = (40 * ntr + bub_cost(b) + 1000 * sum(ov(b, o) for o in boxes) + 10 * ov(b, leg) + 3 * L
+                        + 1e5 * (near_other + crosses)
                         + 1e7 * (b[0] < 0 or b[2] > wmax or b[1] < 0 or b[3] > hmax))
                 if best is None or cost < best[0]:
                     best = (cost, b, dx, dy, ha, va)
         _, b, dx, dy, ha, va = best
-        boxes.append(b)
+        boxes.append(b); leaders.append((px, py, px + dx, py + dy))
         ax.annotate(txt, (r.x, r.y), xytext=(dx, dy), textcoords="offset points", ha=ha, va=va, fontsize=fs,
                     color=INK, fontweight=600, linespacing=1.1, zorder=8, path_effects=halo,
                     arrowprops=dict(arrowstyle="-", color=INK2, lw=0.5, shrinkA=1.5, shrinkB=rad + 0.5))

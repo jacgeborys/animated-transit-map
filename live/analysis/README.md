@@ -426,7 +426,8 @@ images; static maps carry no Most Gdański / viaduct / Rondo Dmowskiego labels (
 (corridors.py, incl. pedestrian-light `crossing`s) with >= 0.25 tram-h/day, bubble AREA = tram-hours standing per day
 (`PT_K` 40 pt² per h x sc²); dark core = standing at the signal outside platforms (GPS), light ring = extra wait at a
 near-side platform (near_side.py `plat_wait_s`, an estimate). Top 8 (city 10) labelled in small type (6 pt) with leader lines, placed (12 directions x 4 distances) by least
-cover of track points, bubbles, other labels and the legend box; was: least overlap with
+cover of track points, bubbles, other labels and the legend box; no crossing leaders, no label nearer another
+labelled bubble than its own; Rondo Czterdziestolatka forced above (`PT_LABEL_UP`); was: least overlap with
 bubbles >= 1 h and other labels. 9.12 centre: 500 tram-h/day (286 at signals, 214 at near-side platforms); top Rondo
 Czterdziestolatka 27 h, Rondo Dmowskiego 25, Dw. Wileński 20, Rondo Kercelak 20. Bubbles alpha 0.5 (`PT_ALPHA`), city
 view zoomed to 80 % of the network-fitted width (`PT_CITY_ZOOM`).
