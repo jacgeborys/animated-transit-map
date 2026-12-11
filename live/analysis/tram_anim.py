@@ -497,7 +497,7 @@ PT_ALPHA = 0.5                  # slightly see-through: tracks and neighbours sh
 PT_CITY_ZOOM = 0.8              # city view of the stops map: 80 % of the network-fitted width
 
 
-def points_map(fig, ax, a, sc, bounds, t_title, t_expl, swatch_art, wkeys, clock, lc_net, tx, ty, kw):
+def points_map(fig, ax, a, sc, bounds, t_title, t_expl, swatch_art, wkeys, clock, lc_net, tx, ty, kw, PP):
     """11.12: traffic signals as bubbles, area = tram-hours standing there per day (all trams, 9.12).
     Dark core = standing at the signal outside a platform (GPS, observed); light ring = extra wait at a near-side
     platform beyond a normal dwell (near_side.py estimate). From corridors.py movements_<date>.csv."""
@@ -517,36 +517,48 @@ def points_map(fig, ax, a, sc, bounds, t_title, t_expl, swatch_art, wkeys, clock
     # labels: biggest first, first free position of right / left / above / below (estimated text boxes, pt)
     mpp = (bounds[2] - bounds[0]) / (MAP_AX[2] * 8 * 72)
     halo = [matplotlib.patheffects.withStroke(linewidth=2.6, foreground=A_BG)]
-    fs = 7.2 * max(sc, 0.85)
-    # obstacles: every bubble of >= 1 h and the labels already placed; pick the candidate with the least overlap
+    fs = 6.0 * max(sc, 0.85)
+    # small labels set OFF the network with a leader line (11.12): candidates around each bubble at 3 distances x 8
+    # directions; cost = track points covered + bubbles covered + other labels + legend box + distance
     GX, GY = (G.x.to_numpy() - bounds[0]) / mpp, (G.y.to_numpy() - bounds[1]) / mpp
     GR = np.sqrt(k * G.tot.to_numpy() / np.pi)
-    bub = [(x_ - r_, y_ - r_, x_ + r_, y_ + r_, j_) for x_, y_, r_, j_, t_ in zip(GX, GY, GR, G.index, G.tot) if t_ >= 1]
-    ov = lambda b, o: max(0, min(b[2], o[2]) - max(b[0], o[0])) * max(0, min(b[3], o[3]) - max(b[1], o[1]))
     wmax, hmax = (bounds[2] - bounds[0]) / mpp, (bounds[3] - bounds[1]) / mpp
+    TP = (PP - [bounds[0], bounds[1]]) / mpp
+    TP = TP[(TP[:, 0] > -50) & (TP[:, 0] < wmax + 50) & (TP[:, 1] > -50) & (TP[:, 1] < hmax + 50)]
+    fy = lambda v: (v - MAP_AX[1]) / MAP_AX[3] * hmax                     # figure y -> map pt
+    leg = (0, fy(ty + 0.013 - 0.145), 0, fy(ty + 0.013))
+    leg = ((tx - 0.015) * wmax, leg[1], (tx - 0.015 + 0.415) * wmax, leg[3])
+    ov = lambda b, o: max(0, min(b[2], o[2]) - max(b[0], o[0])) * max(0, min(b[3], o[3]) - max(b[1], o[1]))
+    def bub_cost(b):                            # area of each bubble's bounding square inside the box
+        lo_x, hi_x = np.maximum(b[0], GX - GR), np.minimum(b[2], GX + GR)
+        lo_y, hi_y = np.maximum(b[1], GY - GR), np.minimum(b[3], GY + GR)
+        return float((np.clip(hi_x - lo_x, 0, None) * np.clip(hi_y - lo_y, 0, None)).sum())
     boxes = []
     for jj, r in G.head(PT_LABELS[a.view]).iterrows():
-        txt = f"{r['name']}\n{r.tot:.0f} h postoju / dobę"
-        w_ = 0.52 * fs * max(len(l_) for l_ in txt.split("\n")); h_ = 2.3 * fs
-        rad = np.sqrt(k * r.tot / np.pi) + 2
+        txt = f"{r['name']}\n{r.tot:.0f} h / dobę"
+        w_ = 0.5 * fs * max(len(l_) for l_ in txt.split("\n")) + 2; h_ = 2.3 * fs + 2
+        rad = np.sqrt(k * r.tot / np.pi)
         px, py = (r.x - bounds[0]) / mpp, (r.y - bounds[1]) / mpp
-        d7 = rad * 0.72
         best = None
-        for dx, dy, ha, va in ((rad, 0, "left", "center"), (-rad, 0, "right", "center"),
-                               (d7, d7, "left", "bottom"), (d7, -d7, "left", "top"),
-                               (-d7, d7, "right", "bottom"), (-d7, -d7, "right", "top"),
-                               (0, rad, "center", "bottom"), (0, -rad, "center", "top")):
-            x0 = px + dx - (w_ if ha == "right" else w_ / 2 if ha == "center" else 0)
-            y0 = py + dy - (h_ / 2 if va == "center" else 0 if va == "bottom" else h_)
-            b = (x0, y0, x0 + w_, y0 + h_)
-            cost = (10 * sum(ov(b, o) for o in boxes) + sum(ov(b, o) for o in bub if o[4] != jj)
-                    + 1e6 * (b[0] < 0 or b[2] > wmax or b[1] < 0 or b[3] > hmax))
-            if best is None or cost < best[0]:
-                best = (cost, b, dx, dy, ha, va)
+        for L in (10, 22, 36, 52):
+            for ang in range(0, 360, 30):
+                ca, sa = np.cos(np.radians(ang)), np.sin(np.radians(ang))
+                dx, dy = (rad + L) * ca, (rad + L) * sa
+                ha = "left" if ca > 0.3 else "right" if ca < -0.3 else "center"
+                va = "bottom" if sa > 0.3 else "top" if sa < -0.3 else "center"
+                x0 = px + dx - (w_ if ha == "right" else w_ / 2 if ha == "center" else 0)
+                y0 = py + dy - (h_ / 2 if va == "center" else 0 if va == "bottom" else h_)
+                b = (x0, y0, x0 + w_, y0 + h_)
+                ntr = int(((TP[:, 0] > b[0]) & (TP[:, 0] < b[2]) & (TP[:, 1] > b[1]) & (TP[:, 1] < b[3])).sum())
+                cost = (40 * ntr + bub_cost(b) + 10 * sum(ov(b, o) for o in boxes) + 10 * ov(b, leg) + 3 * L
+                        + 1e7 * (b[0] < 0 or b[2] > wmax or b[1] < 0 or b[3] > hmax))
+                if best is None or cost < best[0]:
+                    best = (cost, b, dx, dy, ha, va)
         _, b, dx, dy, ha, va = best
         boxes.append(b)
         ax.annotate(txt, (r.x, r.y), xytext=(dx, dy), textcoords="offset points", ha=ha, va=va, fontsize=fs,
-                    color=INK, fontweight=600, linespacing=1.15, zorder=8, path_effects=halo)
+                    color=INK, fontweight=600, linespacing=1.1, zorder=8, path_effects=halo,
+                    arrowprops=dict(arrowstyle="-", color=INK2, lw=0.5, shrinkA=1.5, shrinkB=rad + 0.5))
     # header + legend
     for c_ in clock:
         c_.set_text("")
@@ -854,7 +866,7 @@ def main():
     outdir.mkdir(parents=True, exist_ok=True)
     if a.points:
         apply_style(styles[0])
-        points_map(fig, ax, a, sc, bounds, t_title, t_expl, swatch_art, wkeys, clock, lc_net, tx, ty, kw)
+        points_map(fig, ax, a, sc, bounds, t_title, t_expl, swatch_art, wkeys, clock, lc_net, tx, ty, kw, PP)
         return
     if a.static:
         apply_style(styles[0])
