@@ -427,7 +427,7 @@ images; static maps carry no Most Gdański / viaduct / Rondo Dmowskiego labels (
 (`PT_K` 40 pt² per h x sc²); dark core = standing at the signal outside platforms (GPS), light ring = extra wait at a
 near-side platform (near_side.py `plat_wait_s`, an estimate). Top 8 (city 10) labelled, placed by least overlap with
 bubbles >= 1 h and other labels. 9.12 centre: 500 tram-h/day (286 at signals, 214 at near-side platforms); top Rondo
-Czterdziestolatka 27 h, Rondo Dmowskiego 25, Dw. Wileński 20, Rondo Kercelak 20. Bubbles alpha 0.65 (`PT_ALPHA`), city
+Czterdziestolatka 27 h, Rondo Dmowskiego 25, Dw. Wileński 20, Rondo Kercelak 20. Bubbles alpha 0.5 (`PT_ALPHA`), city
 view zoomed to 80 % of the network-fitted width (`PT_CITY_ZOOM`).
 "Nails" at termini fixed the same day: the per-point speed smoothing (+-100 m along the track) averaged no-data cells
 (fewer than 3 trams/h, pace 0) into the pace, so pace -> 0 and speed -> 100+ km/h where data ends: wide pale bands

@@ -493,7 +493,7 @@ PT_K = 40                       # bubble area, pt^2 per tram-hour standing per d
 PT_MIN_H = 0.25                 # signals with less are left out
 PT_LABELS = {"centre": 8, "mid": 8, "city": 10}
 PT_LINE, PT_PLAT = "#9e0a14", "#f2a08f"
-PT_ALPHA = 0.65                 # slightly see-through: tracks and neighbours show under a bubble
+PT_ALPHA = 0.5                  # slightly see-through: tracks and neighbours show under a bubble
 PT_CITY_ZOOM = 0.8              # city view of the stops map: 80 % of the network-fitted width
 
 
