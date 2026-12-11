@@ -419,7 +419,15 @@ speed VIDEOS rendered before the fix (`tramwaje_20261209_predkosc_*.mp4`) overst
 tram/h, average over the window), colour = speed on a traffic-light ramp `red-yellow-green` (dark red 5 km/h ->
 yellow ~28-35 -> green 60). Rendered for the whole day and the morning peak: `--static 5:00-23:00` and
 `--static 7:00-9:00` -> `predkosc_kursy_<view>_05-23.png` / `_07-09.png`. 9.12 trams/h per direction p50/p90/max:
-day 17 / 28 / 44, peak 22 / 37 / 59 (0.30 pt per tram/h made the peak bands overlap).
+day 17 / 28 / 44, peak 22 / 37 / 59 (0.30 pt per tram/h made the peak bands overlap). FINAL = the peak (07-09)
+images; static maps carry no Most Gdański / viaduct / Rondo Dmowskiego labels (11.12).
+**Signal points map (11.12):** `TA_METRIC=pace py -3.11 tram_anim.py --view centre|mid|city --points` ->
+`png/<date>/postoje_swiatla_<view>.png` (`points_map()`): every signal cluster from `movements_<date>.csv`
+(corridors.py, incl. pedestrian-light `crossing`s) with >= 0.25 tram-h/day, bubble AREA = tram-hours standing per day
+(`PT_K` 40 pt² per h x sc²); dark core = standing at the signal outside platforms (GPS), light ring = extra wait at a
+near-side platform (near_side.py `plat_wait_s`, an estimate). Top 8 (city 10) labelled, placed by least overlap with
+bubbles >= 1 h and other labels. 9.12 centre: 500 tram-h/day (286 at signals, 214 at near-side platforms); top Rondo
+Czterdziestolatka 27 h, Rondo Dmowskiego 25, Dw. Wileński 20, Rondo Kercelak 20.
 "Nails" at termini fixed the same day: the per-point speed smoothing (+-100 m along the track) averaged no-data cells
 (fewer than 3 trams/h, pace 0) into the pace, so pace -> 0 and speed -> 100+ km/h where data ends: wide pale bands
 tapering into the loops (Marymont, Sielce). Now a weighted average over cells WITH data only (no band below 30 %

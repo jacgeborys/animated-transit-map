@@ -489,6 +489,89 @@ def frames(tabs, mins):
     return stop, slow, mins[f]
 
 
+PT_K = 40                       # bubble area, pt^2 per tram-hour standing per day (centre view; x sc^2)
+PT_MIN_H = 0.25                 # signals with less are left out
+PT_LABELS = {"centre": 8, "mid": 8, "city": 10}
+PT_LINE, PT_PLAT = "#9e0a14", "#f2a08f"
+
+
+def points_map(fig, ax, a, sc, bounds, t_title, t_expl, swatch_art, wkeys, clock, lc_net, tx, ty, kw):
+    """11.12: traffic signals as bubbles, area = tram-hours standing there per day (all trams, 9.12).
+    Dark core = standing at the signal outside a platform (GPS, observed); light ring = extra wait at a near-side
+    platform beyond a normal dwell (near_side.py estimate). From corridors.py movements_<date>.csv."""
+    M = pd.read_csv(C.OUT / f"movements_{C.DATE}.csv")
+    M["h_line"] = M.trams * M.stand_line_s / 3600
+    M["h_plat"] = M.trams * M.plat_wait_s.fillna(0) / 3600
+    G = (M.groupby("j").agg(name=("name", "first"), x=("x", "first"), y=("y", "first"), line=("h_line", "sum"),
+                            plat=("h_plat", "sum")).assign(tot=lambda d: d.line + d.plat))
+    G = G[(G.tot >= PT_MIN_H) & G.x.between(bounds[0], bounds[2]) & G.y.between(bounds[1], bounds[3])]
+    G = G.sort_values("tot", ascending=False)
+    k = PT_K * sc ** 2
+    lc_net.set_color("#ffffff"); lc_net.set_linewidth(1.5 * max(sc, 0.8))
+    ax.scatter(G.x, G.y, s=k * G.tot, c=PT_PLAT, edgecolors="#ffffff", linewidths=0.6, zorder=7)
+    ax.scatter(G.x, G.y, s=k * G.line, c=PT_LINE, linewidths=0, zorder=7.1)
+    print(f"points: {len(G)} signals >= {PT_MIN_H} h; total {G.tot.sum():.0f} tram-h/day "
+          f"(at the signal {G.line.sum():.0f}, at near-side platforms {G.plat.sum():.0f})")
+    # labels: biggest first, first free position of right / left / above / below (estimated text boxes, pt)
+    mpp = (bounds[2] - bounds[0]) / (MAP_AX[2] * 8 * 72)
+    halo = [matplotlib.patheffects.withStroke(linewidth=2.6, foreground=A_BG)]
+    fs = 7.2 * max(sc, 0.85)
+    # obstacles: every bubble of >= 1 h and the labels already placed; pick the candidate with the least overlap
+    GX, GY = (G.x.to_numpy() - bounds[0]) / mpp, (G.y.to_numpy() - bounds[1]) / mpp
+    GR = np.sqrt(k * G.tot.to_numpy() / np.pi)
+    bub = [(x_ - r_, y_ - r_, x_ + r_, y_ + r_, j_) for x_, y_, r_, j_, t_ in zip(GX, GY, GR, G.index, G.tot) if t_ >= 1]
+    ov = lambda b, o: max(0, min(b[2], o[2]) - max(b[0], o[0])) * max(0, min(b[3], o[3]) - max(b[1], o[1]))
+    wmax, hmax = (bounds[2] - bounds[0]) / mpp, (bounds[3] - bounds[1]) / mpp
+    boxes = []
+    for jj, r in G.head(PT_LABELS[a.view]).iterrows():
+        txt = f"{r['name']}\n{r.tot:.0f} h postoju / dobę"
+        w_ = 0.52 * fs * max(len(l_) for l_ in txt.split("\n")); h_ = 2.3 * fs
+        rad = np.sqrt(k * r.tot / np.pi) + 2
+        px, py = (r.x - bounds[0]) / mpp, (r.y - bounds[1]) / mpp
+        d7 = rad * 0.72
+        best = None
+        for dx, dy, ha, va in ((rad, 0, "left", "center"), (-rad, 0, "right", "center"),
+                               (d7, d7, "left", "bottom"), (d7, -d7, "left", "top"),
+                               (-d7, d7, "right", "bottom"), (-d7, -d7, "right", "top"),
+                               (0, rad, "center", "bottom"), (0, -rad, "center", "top")):
+            x0 = px + dx - (w_ if ha == "right" else w_ / 2 if ha == "center" else 0)
+            y0 = py + dy - (h_ / 2 if va == "center" else 0 if va == "bottom" else h_)
+            b = (x0, y0, x0 + w_, y0 + h_)
+            cost = (10 * sum(ov(b, o) for o in boxes) + sum(ov(b, o) for o in bub if o[4] != jj)
+                    + 1e6 * (b[0] < 0 or b[2] > wmax or b[1] < 0 or b[3] > hmax))
+            if best is None or cost < best[0]:
+                best = (cost, b, dx, dy, ha, va)
+        _, b, dx, dy, ha, va = best
+        boxes.append(b)
+        ax.annotate(txt, (r.x, r.y), xytext=(dx, dy), textcoords="offset points", ha=ha, va=va, fontsize=fs,
+                    color=INK, fontweight=600, linespacing=1.15, zorder=8, path_effects=halo)
+    # header + legend
+    for c_ in clock:
+        c_.set_text("")
+    for t_ in fig.texts:
+        if t_.get_text().startswith("Jak szybko"):
+            t_.set_text("Gdzie tramwaje stoją\nna światłach")
+    fig.text(0.95, 0.982, "cały dzień", fontsize=24, fontweight=800, family=P.HEAD, ha="right", va="top", color=INK)
+    for art in swatch_art:
+        art.set_visible(False)
+    for _, ln, tx_ in wkeys:
+        ln.set_visible(False); tx_.set_visible(False)
+    t_title.set_text("Postój tramwajów na światłach, godziny na dobę")
+    t_expl.set_text("Suma dla wszystkich tramwajów, pole koła = czas.\n"
+                    "Ciemne: postój przed sygnalizacją (GPS).\n"
+                    "Jasne: dłuższy postój na przystanku tuż przed\nskrzyżowaniem w oczekiwaniu na zielone (szacunek).")
+    yk = ty - 0.100
+    kax = fig.add_axes([0, 0, 1, 1], zorder=20)          # key bubbles above the legend box (figure coords)
+    kax.set_xlim(0, 1); kax.set_ylim(0, 1); kax.axis("off")
+    for j_, hv in enumerate((1, 5, 20)):
+        xk = tx + 0.02 + j_ * 0.095
+        kax.scatter([xk], [yk], s=k * hv, c=PT_LINE, linewidths=0)
+        fig.text(xk + np.sqrt(k * hv / np.pi) / 576 + 0.008, yk, f"{hv} h", fontsize=7.6, **dict(kw, va="center"))
+    C.PNG.mkdir(parents=True, exist_ok=True)
+    fo = C.PNG / f"postoje_swiatla_{a.view}.png"
+    fig.savefig(fo, dpi=135, facecolor=A_BG); print("  ", fo)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--view", default="centre", choices=TVIEWS)
@@ -497,7 +580,11 @@ def main():
     ap.add_argument("--styles", default="", help="stills only: band styles to compare, e.g. now,spot (STYLES)")
     ap.add_argument("--static", default="", help="speed map (TA_METRIC=pace): one image averaged over a window, "
                                                  "e.g. 5:00-23:00 -> _output/tram/png/<date>/predkosc_<view>_05-23.png")
+    ap.add_argument("--points", action="store_true", help="map of traffic signals sized by tram standing time per day "
+                                                          "(movements_<date>.csv) -> png/<date>/postoje_swiatla_<view>.png")
     a = ap.parse_args()
+    if a.points:
+        a.static = a.static or "5:00-23:00"
     # speed map default (10.12): width = speed, inferno with lightness linear L* 5 -> 79, light outline
     styles = a.styles.split(",") if a.styles else ["speed-violet" if PACE else STYLE]
     st = dict(STYLES[styles[0]])
@@ -572,7 +659,7 @@ def main():
         return int(inside(geo["P"]).sum()) + 1000 * int(inside(label_pts).sum())
 
     label_pts = []
-    for _, x, y, (ox, oy) in ([] if a.group or a.view == "city" else LABELS):
+    for _, x, y, (ox, oy) in ([] if a.group or a.view == "city" or a.static else LABELS):
         if y is None:
             x, y = J.loc[J.name == x, ["x", "y"]].to_numpy()[0]
         for f_ in (0, 0.5, 1, 1.5, 2.5):                                    # anchor -> along the text block
@@ -604,7 +691,7 @@ def main():
             swatches.append((j, q))
             swatch_art.append(fig.add_artist(plt.Line2D([tx + q * 0.009, tx + 0.009 + q * 0.009], [y, y], lw=5, color=ramp(q / 3),
                                       solid_capstyle="butt", transform=fig.transFigure, zorder=9)))
-        fig.text(tx + 0.045, y, lab, fontsize=7.6, **dict(kw, va="center"))
+        swatch_art.append(fig.text(tx + 0.045, y, lab, fontsize=7.6, **dict(kw, va="center")))
     wkeys = []
     yk = ty - 0.073 - 2 * 0.0165 - 0.004
     for j, nn in enumerate((10, 30, 60) if PACE else (5, 10, 20)):
@@ -633,7 +720,7 @@ def main():
         lc_net.set_color(st["net"]); lc_net.set_linewidth(st["net_lw"] * max(sc, 0.8))
         pw = st.get("pw")
         if PACE:                                # palette of this style on the legend swatch
-            for (j_, q_), art in zip(swatches, swatch_art):
+            for (j_, q_), art in zip(swatches, swatch_art[:len(swatches)]):
                 art.set_color(SPEED_PALS[st.get("pal", "rdylbu")](q_ / 3))
         if PACE and pw in PACE_TXT or pw == "flat":
             ttl_, expl_, vals_, unit_ = PACE_TXT["flat" if pw == "flat" else pw]
@@ -656,7 +743,7 @@ def main():
     pc_out = PolyCollection([], zorder=3.95)
     ax.add_collection(pc_out)
     halo = [matplotlib.patheffects.withStroke(linewidth=2.6, foreground=A_BG)]
-    for txt, x, y, (ox, oy) in ([] if a.group or a.view == "city" else LABELS):
+    for txt, x, y, (ox, oy) in ([] if a.group or a.view == "city" or a.static else LABELS):
         if y is None:
             x, y = J.loc[J.name == x, ["x", "y"]].to_numpy()[0]
         if bounds[0] < x < bounds[2] and bounds[1] < y < bounds[3]:
@@ -761,6 +848,10 @@ def main():
 
     outdir = C.OUT / "anim"
     outdir.mkdir(parents=True, exist_ok=True)
+    if a.points:
+        apply_style(styles[0])
+        points_map(fig, ax, a, sc, bounds, t_title, t_expl, swatch_art, wkeys, clock, lc_net, tx, ty, kw)
+        return
     if a.static:
         apply_style(styles[0])
         draw(0)
