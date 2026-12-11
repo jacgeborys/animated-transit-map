@@ -493,6 +493,8 @@ PT_K = 40                       # bubble area, pt^2 per tram-hour standing per d
 PT_MIN_H = 0.25                 # signals with less are left out
 PT_LABELS = {"centre": 8, "mid": 8, "city": 10}
 PT_LINE, PT_PLAT = "#9e0a14", "#f2a08f"
+PT_ALPHA = 0.8                  # slightly see-through: tracks and neighbours show under a bubble
+PT_CITY_ZOOM = 0.8              # city view of the stops map: 80 % of the network-fitted width
 
 
 def points_map(fig, ax, a, sc, bounds, t_title, t_expl, swatch_art, wkeys, clock, lc_net, tx, ty, kw):
@@ -508,8 +510,8 @@ def points_map(fig, ax, a, sc, bounds, t_title, t_expl, swatch_art, wkeys, clock
     G = G.sort_values("tot", ascending=False)
     k = PT_K * sc ** 2
     lc_net.set_color("#ffffff"); lc_net.set_linewidth(1.5 * max(sc, 0.8))
-    ax.scatter(G.x, G.y, s=k * G.tot, c=PT_PLAT, edgecolors="#ffffff", linewidths=0.6, zorder=7)
-    ax.scatter(G.x, G.y, s=k * G.line, c=PT_LINE, linewidths=0, zorder=7.1)
+    ax.scatter(G.x, G.y, s=k * G.tot, c=PT_PLAT, edgecolors="#ffffff", linewidths=0.6, zorder=7, alpha=PT_ALPHA)
+    ax.scatter(G.x, G.y, s=k * G.line, c=PT_LINE, linewidths=0, zorder=7.1, alpha=PT_ALPHA)
     print(f"points: {len(G)} signals >= {PT_MIN_H} h; total {G.tot.sum():.0f} tram-h/day "
           f"(at the signal {G.line.sum():.0f}, at near-side platforms {G.plat.sum():.0f})")
     # labels: biggest first, first free position of right / left / above / below (estimated text boxes, pt)
@@ -565,7 +567,7 @@ def points_map(fig, ax, a, sc, bounds, t_title, t_expl, swatch_art, wkeys, clock
     kax.set_xlim(0, 1); kax.set_ylim(0, 1); kax.axis("off")
     for j_, hv in enumerate((1, 5, 20)):
         xk = tx + 0.02 + j_ * 0.095
-        kax.scatter([xk], [yk], s=k * hv, c=PT_LINE, linewidths=0)
+        kax.scatter([xk], [yk], s=k * hv, c=PT_LINE, linewidths=0, alpha=PT_ALPHA)
         fig.text(xk + np.sqrt(k * hv / np.pi) / 576 + 0.008, yk, f"{hv} h", fontsize=7.6, **dict(kw, va="center"))
     C.PNG.mkdir(parents=True, exist_ok=True)
     fo = C.PNG / f"postoje_swiatla_{a.view}.png"
@@ -627,6 +629,8 @@ def main():
         # fitted to the WHOLE tram network + 300 m (percentiles 1-99 cut the line ends off)
         (x0, y0), (x1, y1) = geo["P"].min(0), geo["P"].max(0)
         wd = max(x1 - x0 + 600, (y1 - y0 + 600) / tr)
+        if a.points:                                                      # stops map: zoomed in (11.12)
+            wd *= PT_CITY_ZOOM
         bounds = ((x0 + x1) / 2 - wd / 2, (y0 + y1) / 2 - wd * tr / 2, (x0 + x1) / 2 + wd / 2, (y0 + y1) / 2 + wd * tr / 2)
         sc = 0.6
     mpp = (bounds[2] - bounds[0]) / (MAP_AX[2] * 8 * 72)                    # metres per point on the map
