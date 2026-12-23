@@ -1,5 +1,5 @@
 """
-Race of two average trams (live GPS) over 3.5 km towards the centre: Grójecka vs Sobieskiego (straightened tracks, same scale).
+Race of two average trams (live GPS) over 3.5 km towards the centre: Grójecka vs Sobieskiego (real tracks on the city map, same scale).
 Every wait before the lights leaves a red clot on the track, area = seconds; platform dwell = white dot.
     TA_DATE=20261209 py -3.11 tram_race.py [--stills]     -> _output/tram/anim/wyscig_<date>.mp4 / wyscig_still_<date>.png
 Each tram is the AVERAGE of all trips in the window (--hours, default 7-9): mean moving time + mean wait at every place.
@@ -18,9 +18,8 @@ import pngs as P
 
 FFMPEG = r"C:\ffmpeg\bin\ffmpeg.exe"
 L = 3500                                  # m raced
-# street, reference shape, start of the section on that shape (m); the other shapes are aligned by nearest point
-LANES = [("Grójecka", "0:23", 2910), ("Sobieskiego", "0:161", 2910)]   # both finish at m 6410, just past the lights of
-                                          # pl. Zawiszy / Belwederska x Spacerowa x Gagarina (stop lines ~6300-6350)
+# street, reference shape, finish stop (the section starts L metres before it); the other shapes are aligned by nearest point
+LANES = [("Grójecka", "0:23", "Pl. Zawiszy"), ("Sobieskiego", "0:161", "Spacerowa")]   # finish = ARRIVAL at this stop
 CREEP_KMH, CREEP_MS = 10, 15 / 3.6        # platform interval slower than this contains a stop; rolling speed in it
 SPEED, FPS, HOLD_S = 30, 30, 4            # 30 s of real time per second of video
 BG, INK, INK2, RED, TRACK = "#cfcdc7", "#15171c", "#4c4f55", "#b3121d", "#f7f5f0"
@@ -63,8 +62,10 @@ def load(hours):
                                                   (iv.dt - iv.dm / CREEP_MS).clip(lower=0), 0.0))
     grid = np.arange(0, L + 1, 10.0)
     out = []
-    for street, ref, m_ref in LANES:
+    for street, ref, last in LANES:
         g = ns[ns.shape_id == ref].sort_values("m")
+        ref_t = pa[pa.trip_id.isin(ob[ob.shape_id == ref].trip_id)]
+        m_ref = float(ref_t[ref_t.stop_name == last].m.iloc[0]) - L
         p0, p1 = (g.loc[(g.m - v).abs().idxmin(), ["x", "y"]].to_numpy(float) for v in (m_ref, m_ref + L))
         lights = [(a - m_ref, b - m_ref) for a, b in signal_clusters(g)]
         off = {}
@@ -73,10 +74,9 @@ def load(hours):
             m = q.m.to_numpy()
             if d0.min() < 12 and d1.min() < 12 and abs(m[d1.argmin()] - m[d0.argmin()] - L) < 40:
                 off[s] = m[d0.argmin()]
-        ref_t = pa[pa.trip_id.isin(ob[ob.shape_id == ref].trip_id)]
         stops = [(n, m - m_ref) for n, m in ref_t.drop_duplicates("stop_name")[["stop_name", "m"]].to_numpy()
-                 if 0 < m - m_ref < L]
-        stops.sort(key=lambda q: q[1])
+                 if 0 < m - m_ref < L + 1]
+        stops.sort(key=lambda q: q[1]); assert stops[-1][0] == last, stops
         sm = np.array([q[1] for q in stops])
         Ts, mov, waits, lines = [], [], [], []                        # waits: (kind, index, seconds, s x position)
         hid = np.zeros(len(stops))
@@ -94,23 +94,27 @@ def load(hours):
             mc = np.r_[0, np.cumsum(np.diff(ts) - sd)]                # clock that stops while the tram stands
             mt = np.interp(grid, ms + np.arange(len(ms)) * 1e-6, mc); mt -= mt[0]
             mid = (q.m - o).to_numpy(); k = (sd > 0) & (mid >= 0) & (mid <= L)
-            Ts.append(mt[-1] + sd[k].sum()); mov.append(mt); lines.append(q.route_id.iloc[0])
-            dw = np.zeros(len(stops))
+            mov.append(mt); lines.append(q.route_id.iloc[0])
+            dw = np.zeros(len(stops)); n0 = len(waits)
             for x, s, z in zip(mid[k], sd[k], q.zone.to_numpy()[k]):
                 ahead = [i for i, (a, b) in enumerate(lights) if a - 150 <= x <= b]
                 if z == "platform" or not ahead and np.min(np.abs(sm - x)) < 100:   # no lights ahead: the platform is
-                    i = int(np.abs(sm - x).argmin()); dw[i] += s                    # really a bit further than the stop point
+                    i = int(np.abs(sm - x).argmin())                                # really a bit further than the stop point
+                    if i == len(sm) - 1:                      # dwell at the finish stop: the race ends on arrival
+                        continue
+                    dw[i] += s
                     waits.append(("stop", i, s, s * sm[i]))
                 elif ahead:
                     waits.append(("light", ahead[0], s, s * x))
                 else:
                     waits.append(("other", int(x // 100), s, s * x))
+            Ts.append(mt[-1] + sum(v[2] for v in waits[n0:]))
             gs = ns[ns.shape_id == q.shape_id.iloc[0]]
             for z in nr[nr.trip_id == t].itertuples():                # part of the dwell = waiting for green (estimate)
                 if z.j in mv.index:
                     x = gs.m.to_numpy()[np.hypot(gs.x - mv.x[z.j], gs.y - mv.y[z.j]).argmin()] - o
                     f = [i for i in range(len(stops)) if -30 <= x - sm[i] <= 110]
-                    if f:
+                    if f and f[-1] < len(stops) - 1:
                         hid[f[-1]] += min(max(z.hidden_s, 0), dw[f[-1]])
         n = len(Ts); W = pd.DataFrame(waits, columns=["kind", "i", "s", "sx"]).groupby(["kind", "i"]).sum()
         ev = []
@@ -136,7 +140,8 @@ def load(hours):
         # map direction = the straight part (first 3.3 km): the bend at the finish would tilt the street off its bar
         pb = g.loc[(g.m - m_ref - 3300).abs().idxmin(), ["x", "y"]].to_numpy(float)
         p1 = p0 + (pb - p0) / np.hypot(*(pb - p0)) * L
-        out.append(dict(street=street, T=ts[-1], ts=np.array(ts), ms=np.array(ms), ev=k, stops=stops, p0=p0, p1=p1, red=red))
+        out.append(dict(street=street, T=ts[-1], ts=np.array(ts), ms=np.array(ms), ev=k, stops=stops, p0=p0, p1=p1, red=red,
+                        gm=g.m.to_numpy() - m_ref, gxy=g[["x", "y"]].to_numpy(float)))
     return out
 
 
@@ -233,40 +238,48 @@ def figure(lanes):
         im, ext = r["map"]
         ax.imshow(im, extent=ext, aspect="auto", zorder=0.5, interpolation="antialiased")
     ax.set_xlim(0, 1); ax.set_ylim(0, 1)
-    yy = lambda m: Y0 + np.clip(m, 0, L) / L * (Y1 - Y0)
+
+    def track(r, x):
+        """Real track geometry in figure coordinates (same rotation and scale as city_map): f(metres) -> x, y."""
+        u = (r["p1"] - r["p0"]) / np.hypot(*(r["p1"] - r["p0"])); q = r["gxy"] - r["p0"]; my = L / (Y1 - Y0)
+        px, py = x + q @ [u[1], -u[0]] / (my * 0.8), Y0 + q @ u / my
+        return lambda m: (np.interp(np.clip(m, 0, L), r["gm"], px), np.interp(np.clip(m, 0, L), r["gm"], py))
+    GR = np.arange(0, L + 1, 10.0)
     dyn = []
     for i, (r, x) in enumerate(zip(lanes, XL)):
         s = -1 if i == 0 else 1; ha = "right" if i == 0 else "left"
         T((0.05, 0.95)[i], 0.827, r["street"], fontsize=20, fontweight=800, family=P.HEAD, ha="left" if i == 0 else "right")
-        ax.plot([x, x], [Y0, Y1], color=TRACK, lw=9, solid_capstyle="round", zorder=2)
+        at = track(r, x)
+        ax.plot(*at(GR), color=TRACK, lw=9, solid_capstyle="round", solid_joinstyle="round", zorder=2)
         for n, m in r["stops"]:
-            ax.plot([x + s * 0.010, x + s * 0.022], [yy(m)] * 2, color=INK2, lw=1, zorder=3)
-            T(x + s * 0.034, yy(m), n.replace(" 1920 r.", ""), fontsize=8.3, fontweight=600, ha=ha, **halo)
-        done, = ax.plot([x, x], [Y0, Y0], color="#2b8d96", lw=5, solid_capstyle="round", zorder=3)
+            qx, qy = at(m)
+            ax.plot([qx + s * 0.010, qx + s * 0.022], [qy] * 2, color=INK2, lw=1, zorder=3)
+            T(qx + s * 0.034, qy, n.replace(" 1920 r.", ""), fontsize=8.3, fontweight=600, ha=ha, **halo)
+        done, = ax.plot([], [], color="#2b8d96", lw=5, solid_capstyle="round", solid_joinstyle="round", zorder=3)
         ev = sorted(r["ev"], key=lambda e: e[1])
         dots = []
         for e in ev:
-            sc = [ax.scatter([x], [yy(e[0])], s=0, c=c, linewidths=lw, edgecolors="#ffffff", zorder=z)
+            qx, qy = at(e[0])
+            sc = [ax.scatter([qx], [qy], s=0, c=c, linewidths=lw, edgecolors="#ffffff", zorder=z)
                   for c, lw, z in ((RED, 0.7, 5), ("#ffffff", 0, 6))]
-            dots.append((e, sc, T(x - s * 0.045, yy(e[0]), "", fontsize=9.5, fontweight=800, color=RED,
+            dots.append((e, sc, T(qx - s * 0.045, qy, "", fontsize=9.5, fontweight=800, color=RED,
                                   ha="left" if i == 0 else "right", **halo)))
         head, = ax.plot([x], [Y0], marker="s", ms=13, color=INK, mec="#ffffff", mew=1.4, zorder=8)
         clock = slots(fig, ax, "00:00", 0.05 if i == 0 else 0.95, 0.132, i == 1,
                       dict(fontsize=32, fontweight=800, family=P.HEAD, color=INK, va="center", zorder=9))
         kw = dict(fontsize=11.5, fontweight=700, color=RED, va="center", zorder=9)
         lost = slots(fig, ax, "na światłach 0:00", 0.05 if i == 0 else 0.95, 0.092, i == 1, kw)
-        dyn.append((r, x, done, dots, head, clock, lost))
-    for y, t in ((Y0, "start"), (Y1, "3,5 km")):
-        ax.plot([XL[0] + 0.02, XL[1] - 0.02], [y, y], color=INK, lw=0.8, ls=(0, (3, 3)), zorder=1)
-        T(0.5, y + 0.011, t, fontsize=8.5, fontweight=700, ha="center", **halo)
+        dyn.append((r, at, done, dots, head, clock, lost))
+    ax.plot([XL[0] + 0.02, XL[1] - 0.02], [Y0, Y0], color=INK, lw=0.8, ls=(0, (3, 3)), zorder=1)
+    T(0.5, Y0 + 0.011, "start", fontsize=8.5, fontweight=700, ha="center", **halo)
     for x, c, t in ((0.06, RED, "na światłach"), (0.20, "#ffffff", "na przystanku")):
         ax.scatter([x], [0.042], s=55, c=c, edgecolors="#ffffff", linewidths=0.7, zorder=9); T(x + 0.014, 0.042, t, fontsize=8.5, color=INK2)
     T(0.95, 0.042, "Dane: GPS ZTM, OpenStreetMap; czas na światłach częściowo szacowany", fontsize=7, color=INK2, ha="right")
 
     def draw(t):
-        for r, x, done, dots, head, clock, lost in dyn:
+        for r, at, done, dots, head, clock, lost in dyn:
             tt = min(t, r["T"]); m = float(np.interp(tt, r["ts"], r["ms"]))
-            done.set_ydata([Y0, yy(m)]); head.set_ydata([yy(m)])
+            done.set_data(*at(np.r_[GR[GR < m], m])); hx, hy = at(m); head.set_data([hx], [hy])
             red = 0
             for e, (s_red, s_wh), lab in dots:
                 el = min(max(tt - e[1], 0), e[2] + e[3])
@@ -276,7 +289,7 @@ def figure(lanes):
                 s_wh.set_sizes([K * w]); s_red.set_sizes([K * q + (K * w if q else 0)])
                 lab.set_text(f"{q:.0f} s" if q >= 5 and tt >= e[1] + e[2] + e[3] else "")   # once, when the wait ends
             clock(f"{int(tt) // 60:02d}:{int(tt) % 60:02d}"); lost(f"na światłach {mmss(red)}")
-    moving = [a_ for r, x, done, dots, head, clock, lost in dyn
+    moving = [a_ for r, at, done, dots, head, clock, lost in dyn
               for a_ in [done, head, *clock.arts, *lost.arts, *(q for d_ in dots for q in (*d_[1], d_[2]))]]
     return fig, draw, sorted(moving, key=lambda a_: a_.get_zorder())
 

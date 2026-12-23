@@ -534,18 +534,20 @@ Broniewskiego 55, Puławska × Rakowiecka 53, Dw. Wileński 52) + lines vs the r
 
 **Race of two trams (23.12, `tram_race.py`):** `TA_DATE=20261209 py -3.11 tram_race.py [--stills|--stats] [--hours 7-9]` (~35 s)
 -> `_output/tram/anim/wyscig_<date>.mp4` (4:5, 30x speed) / `wyscig_still_<date>.png`. Grójecka vs Sobieskiego, 3.5 km towards
-the centre, both finishing just past a big junction (lights of pl. Zawiszy / Belwederska x Spacerowa x Gagarina, m 6410).
+the centre, ending on ARRIVAL at the stops Pl. Zawiszy / Spacerowa (dwell at the finish stop not counted), just past the lights
+of the big junction before them.
 - **Average tram** (default 7-9 h; was one median trip): mean moving time per 10 m + mean wait at every stop / set of
   lights over all trips; total = mean of the trips. Circles, area = seconds: red = lights (standing before them by GPS +
   near-side platform wait, an estimate from `nearside_runs`), white = normal dwell.
-- 9.12 mean: 7-9 h 924 s vs 584 s (lights 256 vs 66, stops 187 vs 119, moving 481 vs 397; 28 / 38 trips); 10-14 h 855 vs
-  556; 7-20 h 878 vs 567. So the gap is there all day; ~190 of the 340 s are lights, the rest stops (8 vs 6) and slower running.
+- 9.12 mean: 7-9 h 929 s vs 585 s (lights 256 vs 66, stops 187 vs 119, moving 485 vs 399; 28 / 38 trips); 10-14 h 860 vs
+  559; 7-20 h 883 vs 570. So the gap is there all day; ~190 of the 340 s are lights, the rest stops (8 vs 6) and slower running.
 - Only line 9 on Grójecka (the others leave the common track at pl. Zawiszy), lines 14 and 16 on Sobieskiego.
 - **Stand-still fixes (race only, not in match_trips):** a short dwell split between two 10-15 s GPS gaps reads as 6-7 km/h,
   above `STAND_KMH` -> counted as no stop (Kostrzewskiego); platform intervals < 10 km/h now give their standing part.
   Idzikowskiego inbound: trams stand 35-65 m past the GTFS stop point, outside the platform zone, so the dwell was booked as
   "lights" although no signal is ahead -> such stand-stills now belong to the stop. Same bias may sit in other maps.
-- Under each track the real city map (`city_map()`), rotated so the street runs vertically, same scale. Texts minimal;
+- Tracks follow the real GTFS shape (`track()`) on the real city map (`city_map()`), both rotated so the street runs roughly
+  vertically, same scale. Texts minimal;
   counters in fixed digit cells (`slots()`), so they never jump. Not posted yet.
 
 ## Next
