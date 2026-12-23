@@ -1,10 +1,10 @@
 """
-Race of two REAL trams over 3 km towards the centre: Grójecka vs Sobieskiego (straightened tracks, same scale).
+Race of two average trams (live GPS) over 3.5 km towards the centre: Grójecka vs Sobieskiego (straightened tracks, same scale).
 Every wait before the lights leaves a red clot on the track, area = seconds; platform dwell = white dot.
     TA_DATE=20261209 py -3.11 tram_race.py [--stills]     -> _output/tram/anim/wyscig_<date>.mp4 / wyscig_still_<date>.png
-The runs are not hand-picked: the trip closest to the day's median on total time, platform time and light time.
+Each tram is the AVERAGE of all trips in the window (--hours, default 7-9): mean moving time + mean wait at every place.
 """
-import argparse, os, subprocess, sys
+import argparse, json, os, subprocess, sys
 from concurrent.futures import ProcessPoolExecutor
 import numpy as np
 import pandas as pd
@@ -17,11 +17,11 @@ import ta_config as C
 import pngs as P
 
 FFMPEG = r"C:\ffmpeg\bin\ffmpeg.exe"
-L = 3000                                  # m raced
-H0, H1 = 7, 20                            # trips starting the section between these hours
+L = 3500                                  # m raced
 # street, reference shape, start of the section on that shape (m); the other shapes are aligned by nearest point
-LANES = [("Grójecka", "0:23", 3150, "od PKP Rakowiec do Ratusza Ochoty"),
-         ("Sobieskiego", "0:161", 2620, "od Św. Bonifacego do Dolnej")]
+LANES = [("Grójecka", "0:23", 2910), ("Sobieskiego", "0:161", 2910)]   # both finish at m 6410, just past the lights of
+                                          # pl. Zawiszy / Belwederska x Spacerowa x Gagarina (stop lines ~6300-6350)
+CREEP_KMH, CREEP_MS = 10, 15 / 3.6        # platform interval slower than this contains a stop; rolling speed in it
 SPEED, FPS, HOLD_S = 30, 30, 4            # 30 s of real time per second of video
 BG, INK, INK2, RED, TRACK = "#cfcdc7", "#15171c", "#4c4f55", "#b3121d", "#f7f5f0"
 K = 12                                    # clot area, pt^2 per second
@@ -31,70 +31,112 @@ MAP_Y = (0.18, 0.80)                       # city map under each track (figure),
 GAP = 0.006                               # half of the gap between the two maps
 
 
-def load():
+def signal_clusters(g):
+    """Positions (m along the reference shape) of the OSM signals on the track: [first node, last node], gaps <= 60 m merged."""
+    from pyproj import Transformer
+    e = [q for q in json.load(open(C.HERE / "_cache" / "signals.json", encoding="utf8"))["elements"] if q["type"] == "node"]
+    X, Y = Transformer.from_crs(4326, C.CRS, always_xy=True).transform([q["lon"] for q in e], [q["lat"] for q in e])
+    x, y, m = g.x.to_numpy(), g.y.to_numpy(), g.m.to_numpy()
+    pos = sorted(m[d.argmin()] for d in (np.hypot(x - a, y - b) for a, b in zip(X, Y)) if d.min() < 18)
+    out = []
+    for v in pos:
+        if out and v - out[-1][1] <= 60:
+            out[-1][1] = v
+        else:
+            out.append([v, v])
+    return out
+
+
+def load(hours):
+    """The AVERAGE tram of each street: mean moving time per 10 m + mean wait at every stop and every set of lights, over
+    all trips of the section starting within `hours`. Its total time = the mean of the trips."""
     c, D = C.CACHE, C.DATE
     ns = pd.read_parquet(c / f"net_samples_{D}.parquet")
     ob = pd.read_parquet(c / f"trips_obs_{D}.parquet", columns=["trip_id", "shape_id", "route_id"])
     iv = pd.read_parquet(c / f"intervals_{D}.parquet").merge(ob, on="trip_id")
     nr = pd.read_parquet(c / f"nearside_runs_{D}.parquet")
-    pa = pd.read_parquet(c / f"passages_{D}.parquet")
+    pa = pd.read_parquet(c / f"passages_{D}.parquet", columns=["trip_id", "stop_name", "m"])
     mv = pd.read_csv(C.OUT / f"movements_{D}.csv").drop_duplicates("j").set_index("j")
+    # standing seconds: all of a stand-still (< 5 km/h) + at platforms the standing part of a creeping interval (a short stop
+    # split between two 10-15 s GPS gaps reads as 6-7 km/h: Kostrzewskiego "without a stop")
+    iv["sd"] = np.where(iv.stand, iv.dt, np.where((iv.zone == "platform") & (iv.kmh < CREEP_KMH),
+                                                  (iv.dt - iv.dm / CREEP_MS).clip(lower=0), 0.0))
+    grid = np.arange(0, L + 1, 10.0)
     out = []
-    for street, ref, m_ref, sub in LANES:
+    for street, ref, m_ref in LANES:
         g = ns[ns.shape_id == ref].sort_values("m")
         p0, p1 = (g.loc[(g.m - v).abs().idxmin(), ["x", "y"]].to_numpy(float) for v in (m_ref, m_ref + L))
+        lights = [(a - m_ref, b - m_ref) for a, b in signal_clusters(g)]
         off = {}
         for s, q in ns[ns.shape_id.isin(iv.shape_id.unique())].groupby("shape_id"):
             d0, d1 = (np.hypot(q.x - p[0], q.y - p[1]).to_numpy() for p in (p0, p1))
             m = q.m.to_numpy()
-            if d0.min() < 8 and d1.min() < 8 and abs(m[d1.argmin()] - m[d0.argmin()] - L) < 30:
+            if d0.min() < 12 and d1.min() < 12 and abs(m[d1.argmin()] - m[d0.argmin()] - L) < 40:
                 off[s] = m[d0.argmin()]
-        runs = []
+        ref_t = pa[pa.trip_id.isin(ob[ob.shape_id == ref].trip_id)]
+        stops = [(n, m - m_ref) for n, m in ref_t.drop_duplicates("stop_name")[["stop_name", "m"]].to_numpy()
+                 if 0 < m - m_ref < L]
+        stops.sort(key=lambda q: q[1])
+        sm = np.array([q[1] for q in stops])
+        Ts, mov, waits, lines = [], [], [], []                        # waits: (kind, index, seconds, s x position)
+        hid = np.zeros(len(stops))
         for t, q in iv[iv.shape_id.isin(off)].groupby("trip_id"):
             q = q.sort_values("t0"); o = off[q.shape_id.iloc[0]]
             ts = np.r_[q.t0.to_numpy(), q.t0.iloc[-1] + q.dt.iloc[-1]].astype(float)
-            ms = np.r_[(q.m - q.dm / 2).to_numpy(), q.m.iloc[-1] + q.dm.iloc[-1] / 2] - o
-            ms = np.maximum.accumulate(ms)
-            if ms[0] > -20 or ms[-1] < L + 20:
+            ms = np.maximum.accumulate(np.r_[(q.m - q.dm / 2).to_numpy(), q.m.iloc[-1] + q.dm.iloc[-1] / 2] - o)
+            if ms[0] > -5 or ms[-1] < L + 5:
                 continue
-            a, b = np.searchsorted(ms, 0, "right"), np.searchsorted(ms, L)
-            ta = np.interp(0, ms[a - 1:a + 1], ts[a - 1:a + 1]); tb = np.interp(L, ms[b - 1:b + 1], ts[b - 1:b + 1])
-            if not H0 <= ta / 3600 < H1 or q.anomaly.any() or np.diff(ts[a - 1:b + 1]).max() > 40:
+            ta, tb = np.interp([0, L], ms + np.arange(len(ms)) * 1e-6, ts)
+            w = q[(q.t0 >= ta) & (q.t0 < tb)]
+            if not hours[0] <= ta / 3600 < hours[1] or w.anomaly.any() or w.dt.max() > 40:
                 continue
-            q = q[(q.t0 >= ta) & (q.t0 < tb)]
-            ev = []                       # waits: [m, start, seconds normal, seconds red, kind]
-            st = q[q.stand & (q.zone == "line")]
-            for _, e in st.groupby((st.t0.diff().gt(45) | st.m.diff().gt(60)).cumsum()):
-                ev.append([e.m.mean() - o, e.t0.iloc[0] - ta, 0.0, float(e.dt.sum()), "line"])
+            sd = np.minimum(q.sd.to_numpy(), np.diff(ts))
+            mc = np.r_[0, np.cumsum(np.diff(ts) - sd)]                # clock that stops while the tram stands
+            mt = np.interp(grid, ms + np.arange(len(ms)) * 1e-6, mc); mt -= mt[0]
+            mid = (q.m - o).to_numpy(); k = (sd > 0) & (mid >= 0) & (mid <= L)
+            Ts.append(mt[-1] + sd[k].sum()); mov.append(mt); lines.append(q.route_id.iloc[0])
+            dw = np.zeros(len(stops))
+            for x, s, z in zip(mid[k], sd[k], q.zone.to_numpy()[k]):
+                ahead = [i for i, (a, b) in enumerate(lights) if a - 150 <= x <= b]
+                if z == "platform" or not ahead and np.min(np.abs(sm - x)) < 100:   # no lights ahead: the platform is
+                    i = int(np.abs(sm - x).argmin()); dw[i] += s                    # really a bit further than the stop point
+                    waits.append(("stop", i, s, s * sm[i]))
+                elif ahead:
+                    waits.append(("light", ahead[0], s, s * x))
+                else:
+                    waits.append(("other", int(x // 100), s, s * x))
             gs = ns[ns.shape_id == q.shape_id.iloc[0]]
-            hid = {}
-            for r in nr[nr.trip_id == t].itertuples():
-                if r.j in mv.index:
-                    hid[gs.m.to_numpy()[np.hypot(gs.x - mv.x[r.j], gs.y - mv.y[r.j]).argmin()] - o] = max(r.hidden_s, 0)
-            ps = q[q.stand & (q.zone == "platform")]
-            stops = pa[(pa.trip_id == t) & (pa.m - o).between(0, L)]
-            for sm in stops.m - o:
-                e = ps[(ps.m - o - sm).between(-60, 40)]
-                if e.empty:
-                    continue
-                d = float(e.dt.sum())
-                h = min(sum(v for k, v in hid.items() if -30 <= k - sm <= 110), d)
-                ev.append([sm, e.t0.iloc[0] - ta, d - h, h, "platform"])
-            runs.append(dict(trip=t, line=q.route_id.iloc[0], t0=ta, T=tb - ta, ts=ts - ta, ms=ms, ev=ev,
-                             stops=list(zip(stops.stop_name, stops.m - o)),
-                             plat=sum(e[2] for e in ev), hid=sum(e[3] for e in ev if e[4] == "platform"),
-                             red=sum(e[3] for e in ev if e[4] == "line")))
-        R = pd.DataFrame(runs)
-        X = R[["T", "plat", "hid", "red"]]
-        med = X.median()
-        R["score"] = 2 * (X["T"] - med["T"]).abs() + (X[["plat", "hid", "red"]] - med[["plat", "hid", "red"]]).abs().sum(axis=1)
-        b = R.loc[R.score.idxmin()].to_dict()
-        print(f"{street}: {len(R)} trips; medians {med.round().to_dict()}; T p10/p90 {X['T'].quantile([.1, .9]).round().tolist()}")
-        print(f"   chosen {b['trip']} {b['t0'] / 3600:.2f} h  T {b['T']:.0f} platform {b['plat']:.0f} "
-              f"near-side red {b['hid']:.0f} red {b['red']:.0f}")
-        print("   ", [[round(v) if not isinstance(v, str) else v for v in e] for e in sorted(b["ev"], key=lambda e: e[1])])
-        b.update(street=street, sub=sub, p0=p0, p1=p1)
-        out.append(b)
+            for z in nr[nr.trip_id == t].itertuples():                # part of the dwell = waiting for green (estimate)
+                if z.j in mv.index:
+                    x = gs.m.to_numpy()[np.hypot(gs.x - mv.x[z.j], gs.y - mv.y[z.j]).argmin()] - o
+                    f = [i for i in range(len(stops)) if -30 <= x - sm[i] <= 110]
+                    if f:
+                        hid[f[-1]] += min(max(z.hidden_s, 0), dw[f[-1]])
+        n = len(Ts); W = pd.DataFrame(waits, columns=["kind", "i", "s", "sx"]).groupby(["kind", "i"]).sum()
+        ev = []
+        for (kind, i), v in W.iterrows():
+            s = v.s / n; h = hid[i] / n if kind == "stop" else s if kind == "light" else 0
+            ev.append([v.sx / v.s, s - h, h, kind])
+        ev.sort()
+        # the average run: mean moving time, with every mean wait inserted at its place
+        M = np.mean(mov, axis=0); ts, ms, wait, k = [0.0], [0.0], 0.0, []
+        for e in ev:
+            tm = float(np.interp(e[0], grid, M)); f = (grid > ms[-1]) & (grid < e[0])
+            ts += list(M[f] + wait) + [tm + wait, tm + wait + e[1] + e[2]]; ms += list(grid[f]) + [e[0], e[0]]
+            if e[1] + e[2] >= 1.5 and e[3] != "other":        # no dots for waits that average ~0
+                k.append([e[0], tm + wait, e[1], e[2], e[3]])
+            wait += e[1] + e[2]
+        f = grid > ms[-1]; ts += list(M[f] + wait); ms += list(grid[f])
+        red, plat = sum(e[2] for e in ev), sum(e[1] for e in ev if e[3] == "stop")
+        print(f"{street}: {n} trips {hours[0]}-{hours[1]} h, lines {sorted(set(lines))}; mean {np.mean(Ts):.0f} s (built {ts[-1]:.0f}), median "
+              f"{np.median(Ts):.0f}, p10/p90 {np.percentile(Ts, [10, 90]).round()}; moving {M[-1]:.0f}, stops {plat:.0f}, lights "
+              f"{red:.0f} (of it near-side estimate {hid.sum() / n:.0f}), other standing {ts[-1] - M[-1] - plat - red:.0f}")
+        nm = {i: q[0] for i, q in enumerate(stops)}
+        print("   ", " | ".join(f"{e[0]:.0f} m {min(stops, key=lambda q: abs(q[1] - e[0]))[0] if e[3] == 'stop' else e[3]} {e[1]:.0f}+{e[2]:.0f}" for e in ev))
+        # map direction = the straight part (first 3.3 km): the bend at the finish would tilt the street off its bar
+        pb = g.loc[(g.m - m_ref - 3300).abs().idxmin(), ["x", "y"]].to_numpy(float)
+        p1 = p0 + (pb - p0) / np.hypot(*(pb - p0)) * L
+        out.append(dict(street=street, T=ts[-1], ts=np.array(ts), ms=np.array(ms), ev=k, stops=stops, p0=p0, p1=p1, red=red))
     return out
 
 
@@ -184,8 +226,8 @@ def figure(lanes):
     fig = plt.figure(figsize=(8, 10), dpi=135, facecolor=BG)
     ax = fig.add_axes([0, 0, 1, 1]); ax.axis("off"); ax.set_xlim(0, 1); ax.set_ylim(0, 1)
     T = lambda x, y, s, **k: ax.text(x, y, s, **{**dict(color=INK, va="center", zorder=9), **k})
-    T(0.05, 0.976, "Wyścig tramwajów:\n3 km w stronę centrum", fontsize=23, fontweight=800, family=P.HEAD, va="top", linespacing=1.05)
-    T(0.95, 0.971, C.day_label(cap=True), fontsize=9.5, color=INK2, ha="right", va="top")
+    T(0.05, 0.976, "Wyścig tramwajów:\n3,5 km w stronę centrum", fontsize=23, fontweight=800, family=P.HEAD, va="top", linespacing=1.05)
+    T(0.95, 0.971, lanes[0]["label"], fontsize=9.5, color=INK2, ha="right", va="top")
     halo = dict(path_effects=[matplotlib.patheffects.withStroke(linewidth=2.8, foreground="#d6d4ce")])
     for i, r in enumerate(lanes):
         im, ext = r["map"]
@@ -214,7 +256,7 @@ def figure(lanes):
         kw = dict(fontsize=11.5, fontweight=700, color=RED, va="center", zorder=9)
         lost = slots(fig, ax, "na światłach 0:00", 0.05 if i == 0 else 0.95, 0.092, i == 1, kw)
         dyn.append((r, x, done, dots, head, clock, lost))
-    for y, t in ((Y0, "start"), (Y1, "3 km")):
+    for y, t in ((Y0, "start"), (Y1, "3,5 km")):
         ax.plot([XL[0] + 0.02, XL[1] - 0.02], [y, y], color=INK, lw=0.8, ls=(0, (3, 3)), zorder=1)
         T(0.5, y + 0.011, t, fontsize=8.5, fontweight=700, ha="center", **halo)
     for x, c, t in ((0.06, RED, "na światłach"), (0.20, "#ffffff", "na przystanku")):
@@ -232,7 +274,7 @@ def figure(lanes):
                 red += q
                 # platform: white core = normal dwell, ring around it = waiting for green
                 s_wh.set_sizes([K * w]); s_red.set_sizes([K * q + (K * w if q else 0)])
-                lab.set_text(f"{q:.0f} s" if q >= 8 and tt >= e[1] + e[2] + e[3] else "")   # once, when the wait ends
+                lab.set_text(f"{q:.0f} s" if q >= 5 and tt >= e[1] + e[2] + e[3] else "")   # once, when the wait ends
             clock(f"{int(tt) // 60:02d}:{int(tt) % 60:02d}"); lost(f"na światłach {mmss(red)}")
     moving = [a_ for r, x, done, dots, head, clock, lost in dyn
               for a_ in [done, head, *clock.arts, *lost.arts, *(q for d_ in dots for q in (*d_[1], d_[2]))]]
@@ -259,8 +301,14 @@ def part(args):
 
 
 def main():
-    a = argparse.ArgumentParser(); a.add_argument("--stills", action="store_true"); a = a.parse_args()
-    lanes = load()
+    a = argparse.ArgumentParser(); a.add_argument("--stills", action="store_true")
+    a.add_argument("--hours", default="7-9", help="trips starting the section between these hours")
+    a.add_argument("--stats", action="store_true", help="print the figures only"); a = a.parse_args()
+    lanes = load(tuple(map(int, a.hours.split("-"))))
+    if a.stats:
+        return
+    d = f"{int(C.DATE[6:])}.{int(C.DATE[4:6])}.{C.DATE[:4]}"
+    lanes[0]["label"] = "średni przejazd\n" + d + ", " + "–".join(f"{h}:00" for h in a.hours.split("-"))
     with ProcessPoolExecutor(2) as ex:
         for r, m in zip(lanes, ex.map(city_map, lanes, (0, 1))):
             r["map"] = m
