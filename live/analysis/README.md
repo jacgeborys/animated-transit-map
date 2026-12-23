@@ -561,6 +561,18 @@ tram_lights_map.py [--pal cream,teal] [--stats]` (~25 s) -> `_output/tram/png/<d
   Broniewskiego 53 s, Al. Wilanowska x Al. Rzeczypospolitej 52 s (southbound stop Sobieskiego: median dwell 90 s whether the
   tram is early or late -> lights, not timetable holding), Grójecka x Banacha 46, Wawelska x Grójecka 45.
 
+**What works for trams (24.12, `tram_fast_maps.py`):** `TA_DATE=20261209 py -3.11 tram_fast_maps.py [--maps zielone,tempo] [--stats]`
+(~40 s) -> `_output/tram/png/<date>/zielone.png`, `tempo.png`. Same view as `tram_lights_map.py`.
+- `zielone`: green circle = % of trams passing a signalled ROAD junction without waiting (neither standing before the lights nor
+  held at a near-side platform, an estimate): >= 90 %, mean wait < 3 s, >= 300 trams/day. Ring = the tram crosses a big road on
+  another level (OSM layers differ) and no lights with a wait >= 5 s sit within 150 m; small red dot = mean wait >= 25 s.
+  It shows the EFFECT, not the cause: signal priority, a green wave or a long tram phase look the same in GPS -> never call it
+  "priorytet" without the city's list. Waits shorter than the 10-15 s GPS gap can be missed.
+- `tempo` (dark, fast stretches glow): speed outside platform zones, waits at lights included, both directions, smoothed 110 m.
+  Labels = the fastest point within 200 m of the crossing.
+- Underpasses barely raise the SPEED around them (median 25 km/h within 200 m vs 22 at busy at-grade junctions) because stops sit
+  right next to them; the gain is the missing wait: Reduta Wolska (Wolska / Kasprzaka / Redutowa) 0.6 s per tram.
+
 ## Next
 Buses: a second weekday (+ Saturday) to separate one-off works from daily congestion; bus junction movements / signal
 waits like the tram part 2.
