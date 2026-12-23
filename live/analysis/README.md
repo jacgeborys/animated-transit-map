@@ -535,11 +535,15 @@ Broniewskiego 55, Puławska × Rakowiecka 53, Dw. Wileński 52) + lines vs the r
 **Race of two trams (23.12, `tram_race.py`):** `TA_DATE=20261209 py -3.11 tram_race.py [--stills]` (~35 s) ->
 `_output/tram/anim/wyscig_<date>.mp4` (30 s, 4:5) / `wyscig_still_<date>.png`. Two REAL trips over 3 km towards the centre on
 straightened tracks, 30x speed: Grójecka (PKP Rakowiec -> Ratusz Ochoty, 8 stops) vs Sobieskiego (Św. Bonifacego ->
-Dolna, 5 stops). Waits stay on the track as circles, area = seconds: red = standing before lights (GPS), pale = near-side
-platform wait (estimate, `nearside_runs`), white = normal dwell. Trip = closest to the 7-20 h median on total, dwell and
+Dolna, 5 stops). Waits stay on the track as circles, area = seconds: red = at lights (standing before them by GPS +
+near-side platform wait, an estimate from `nearside_runs`; one colour), white = normal dwell. Trip = closest to the 7-20 h median on total, dwell and
 light time, not hand-picked. 9.12 medians: 771 s (p10-p90 692-853) vs 424 s (402-511). Section choice barely matters
 (Grójecka 742-774 s); a finish at Pl. Zawiszy was dropped, it sat inside the queue there and added ~35 s.
-The gap is NOT only lights: Grójecka also has 3 more stops. Not posted / not final yet.
+Under each track: the real city map (`city_map()`: streets, buildings, greens, water), rotated so the street runs
+vertically (Grójecka 27 deg, Sobieskiego 34 deg; both nearly straight, <= 26 m off the chord), same scale as the track,
+no north arrow; rendered once per street, reused by all frame workers.
+The gap is NOT only lights: Grójecka also has 3 more stops. Texts kept minimal (23.12); all counters in fixed digit cells (`slots()`),
+so they never jump. Not posted yet.
 
 ## Next
 Buses: a second weekday (+ Saturday) to separate one-off works from daily congestion; bus junction movements / signal
