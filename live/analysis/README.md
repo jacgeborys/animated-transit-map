@@ -550,6 +550,17 @@ of the big junction before them.
   vertically, same scale. Texts minimal;
   counters in fixed digit cells (`slots()`), so they never jump. Not posted yet.
 
+**Static city map "Gdzie tramwaje stoją na światłach" (23.12, `tram_lights_map.py`):** `TA_DATE=20261209 py -3.11
+tram_lights_map.py [--pal cream,teal] [--stats]` (~25 s) -> `_output/tram/png/<date>/swiatla_odcinki_<palette>.png`. Companion of the race.
+- Lines: network cut where tracks branch (long stretches into ~1.7 km parts), one solid colour each = seconds at lights per
+  tram and km, both directions together, whole day, 5 classes (15/30/45/60 s/km). A stretch < 0.5 km counts as 0.5 km.
+- Circles with the number inside: average wait per passing tram at junctions >= 25 s and >= 200 trams/day; signal groups
+  < 130 m apart = one junction; a circle that would touch a bigger one is left out.
+- Same rules as the race: a wait is "lights" only with a signal <= 150 m ahead, first / last 400 m of each trip left out
+  (no more red terminus loops), near-side platform wait is an estimate. 9.12: 577 tram-h at lights; worst Al. Reymonta x
+  Broniewskiego 53 s, Al. Wilanowska x Al. Rzeczypospolitej 52 s (southbound stop Sobieskiego: median dwell 90 s whether the
+  tram is early or late -> lights, not timetable holding), Grójecka x Banacha 46, Wawelska x Grójecka 45.
+
 ## Next
 Buses: a second weekday (+ Saturday) to separate one-off works from daily congestion; bus junction movements / signal
 waits like the tram part 2.
