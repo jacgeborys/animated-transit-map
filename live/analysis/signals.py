@@ -38,6 +38,17 @@ def is_light(tags):
     return tags.get("highway") == "traffic_signals" or tags.get("crossing") == "traffic_signals" or any(k.startswith("traffic_signals") for k in tags)
 
 
+# junctions that DO have lights but lack them in OSM (local knowledge): the plain crossings within 80 m count as lights
+MISSING_IN_OSM = [("Nocznickiego x Wolczynska", 52.28228, 20.92029)]
+
+
+def light_nodes():
+    """Nodes of signals.json that are real traffic lights, plus the crossings at MISSING_IN_OSM."""
+    d = json.loads((C.HERE / "_cache" / "signals.json").read_text(encoding="utf-8"))
+    near = lambda e: any(np.hypot((e["lat"] - a) * 111200, (e["lon"] - o) * 111200 * np.cos(np.radians(a))) < 80 for _, a, o in MISSING_IN_OSM)
+    return [e for e in d["elements"] if e["type"] == "node" and (is_light(e.get("tags", {})) or near(e))]
+
+
 def load_signals():
     d = json.loads((C.CACHE / "signals.json").read_text(encoding="utf-8"))
     el = [e for e in d["elements"] if e["type"] == "node"]

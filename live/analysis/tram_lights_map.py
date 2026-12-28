@@ -6,7 +6,7 @@ tram and km, both directions together) + circles at the worst junctions (average
 Same stand-still rules as tram_race.py: a wait counts as lights only with a signal <= 150 m ahead; first / last 400 m of
 every trip (loops, layover) are left out; near-side platform wait = estimate from nearside_runs.
 """
-import argparse, json, sys
+import argparse, sys
 from collections import defaultdict
 import numpy as np
 import pandas as pd
@@ -18,7 +18,7 @@ from matplotlib.collections import LineCollection
 import ta_config as C
 import bus_anim as BA
 import pngs as P
-from signals import is_light
+from signals import light_nodes
 from social_style import bahnschrift
 
 LIT_M = 80                 # a junction counts only with a real light on the track (<= 18 m) this close
@@ -80,14 +80,15 @@ def prepare(near=True):
     top = mv.sort_values("w", ascending=False).drop_duplicates("grp").set_index("grp").name
     n = ob.shape_id.value_counts(); shapes = [s for s in n.index if n[s] >= MIN_TRIPS]
     G = {s: g for s, g in ns[ns.shape_id.isin(shapes)].groupby("shape_id")}
-    e = [q for q in json.load(open(C.HERE / "_cache" / "signals.json", encoding="utf8"))["elements"] if q["type"] == "node" and is_light(q.get("tags", {}))]
+    e = light_nodes()
     SX = np.c_[Transformer.from_crs(4326, C.CRS, always_xy=True).transform([q["lon"] for q in e], [q["lat"] for q in e])]
     JX = mv[["x", "y"]].to_numpy()
     from scipy.spatial import cKDTree
     jT = cKDTree(JX)
     on = cKDTree(np.vstack([np.c_[g.x, g.y] for g in G.values()])).query(SX)[0] < 18
     mv["lit"] = cKDTree(SX[on]).query(JX)[0] <= LIT_M; lit = set(mv.grp[mv.lit])
-    print(f"junctions without a traffic light, left out: {(~mv.lit).sum()} of {len(mv)}, {mv.w[~mv.lit].sum():.0f} tram-h")
+    print(f"junctions without a traffic light, left out: {(~mv.lit).sum()} of {len(mv)}, {mv.w[~mv.lit].sum():.0f} tram-h; biggest: "
+          + ", ".join(f"{r.name_} {r.w:.1f} h" for r in mv[~mv.lit].rename(columns={"name": "name_"}).nlargest(12, "w").itertuples()))
 
     # --- waits at lights: per shape a list of (m, seconds of all trips, junction)
     loss, passed, jl = defaultdict(list), defaultdict(float), defaultdict(float)

@@ -5,7 +5,7 @@ Every wait before the lights leaves a red clot on the track, area = seconds; pla
     -> _output/tram/anim/wyscig_<date>_<look>.mp4 / wyscig_still_<date>_<look>.png
 Each tram is the AVERAGE of all trips in the window (--hours, default 7-9): mean moving time + mean wait at every place.
 """
-import argparse, json, os, subprocess, sys
+import argparse, os, subprocess, sys
 from concurrent.futures import ProcessPoolExecutor
 import numpy as np
 import pandas as pd
@@ -14,7 +14,7 @@ matplotlib.use("Agg")
 import matplotlib.patheffects
 import matplotlib.pyplot as plt
 import bus_anim as BA
-from signals import is_light
+from signals import light_nodes
 import ta_config as C
 from social_style import bahnschrift
 
@@ -41,7 +41,7 @@ plt.rcParams["font.family"] = HEAD
 def signal_clusters(g):
     """Positions (m along the reference shape) of the OSM signals on the track: [first node, last node], gaps <= 60 m merged."""
     from pyproj import Transformer
-    e = [q for q in json.load(open(C.HERE / "_cache" / "signals.json", encoding="utf8"))["elements"] if q["type"] == "node" and is_light(q.get("tags", {}))]
+    e = light_nodes()
     X, Y = Transformer.from_crs(4326, C.CRS, always_xy=True).transform([q["lon"] for q in e], [q["lat"] for q in e])
     x, y, m = g.x.to_numpy(), g.y.to_numpy(), g.m.to_numpy()
     pos = sorted(m[d.argmin()] for d in (np.hypot(x - a, y - b) for a, b in zip(X, Y)) if d.min() < 18)

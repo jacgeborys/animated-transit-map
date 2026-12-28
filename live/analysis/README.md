@@ -593,7 +593,8 @@ per map: circles = average wait per tram at each junction, lines = seconds per k
   depot runs and rare variants, so wait x trams gives ~10 % less there (Kercelak 18 h). Do not add the two up or quote a city total.
 - **Real lights only (28.12):** `signals.json` also holds plain crossings of the tracks (tram_level_crossing / tram_crossing) without a
   signal, e.g. at stop Stare Miasto. `signals.is_light()` filters them in `prepare()`, the pair and the race; a junction needs a light
-  on the track within 80 m (`LIT_M`). 108 of 472 junctions left out, 19 tram-h (3 %); biggest: Nocznickiego x Wolczynska (4 h, was "30").
+  on the track within 80 m (`LIT_M`). 107 of 472 junctions left out, 14 tram-h (2 %).
+  Lights that exist but are missing in OSM go to `signals.MISSING_IN_OSM` (Nocznickiego x Wolczynska, confirmed by the user).
   Race: 1 s less at lights per street, times unchanged. NOT filtered yet: `movements_<date>.csv` itself and the older analyses / maps.
 - Whole day here vs 7-9 h towards the centre in the race, so numbers differ (Dickensa 31 vs 51 s).
 
