@@ -35,13 +35,13 @@ S = dict(bg="#faf8f5", map="#e8e5de", water="#b9d0df", green="#d3dfc8", road="#f
          ramp=["#86e3f0", "#c9dfc0", "#fbc65c", "#ff9238", "#ea4630", "#c60f43", "#560a38"], outline="#6f8790")
 
 
-# street names run along the track: point on it, side of the line (dx, dy)
+# street names run along the track: point on it, side of the line (dx, dy)[, points closer (-) or further (+)]
 NAMES = [("Grójecka", 634631, 483843, (-1, 1)), ("Marszałkowska", 637824, 485810, (1, 1)), ("Sobieskiego", 639812, 482555, (1, 1)),
-         ("Targowa", 639480, 489010, (-1, -1)), ("Marymoncka", 633218, 493043, (1, 1)), ("Grochowska", 643423, 488333, (1, 1)),
-         ("Al. Jerozolimskie", 638610, 487259, (-1, 1)), ("Al. Solidarności", 637770, 488780, (1, -1)),
+         ("Targowa", 639320, 489135, (-1, -1)), ("Marymoncka", 633218, 493043, (1, 1)), ("Grochowska", 643423, 488333, (1, 1)),
+         ("Al. Jerozolimskie", 638610, 487259, (-1, 1)), ("Al. Solidarności", 637680, 488735, (1, -1)),
          ("Wołoska", 636780, 482750, (-1, 0)), ("Jagiellońska", 637350, 491780, (1, 1)), ("Połczyńska", 631620, 485865, (1, -1)),
          ("Powstańców Śląskich", 630720, 486950, (1, 0)), ("Broniewskiego", 633800, 490825, (-1, -1)), ("Obozowa", 633090, 488582, (0, 1)),
-         ("Puławska", 638340, 482600, (1, 0)), ("Okopowa", 634943, 488446, (-1, 0))]
+         ("Puławska", 638340, 482600, (1, 0)), ("Okopowa", 634965, 488610, (-1, 0), -4)]
 
 
 def street_names(ax, off, ptm, halo, dots=None):
@@ -55,7 +55,7 @@ def street_names(ax, off, ptm, halo, dots=None):
 
     def width(t):                                                        # points, trailing space counted
         a = ax.text(0, 0, t + ".", **kw); w = a.get_window_extent(rr).width / px; a.remove(); return w
-    for nm, x, y, side in NAMES:
+    for nm, x, y, side, *extra in NAMES:
         w0 = width(""); ends = np.array([width(nm[:k]) - w0 + 0.3 * k for k in range(len(nm) + 1)]); half = ends[-1] / 2 * ptm
         d = np.hypot(ns.x - x, ns.y - y); near = ns.loc[d.groupby(ns.shape_id).idxmin()]; near = near[d[near.index] < d.min() + 30]
         ps = [ns.loc[(ns.shape_id == q.shape_id) & (ns.m - q.m).abs().le(half + 2 * BEND_M), ["x", "y"]].to_numpy() for q in near.itertuples()]
@@ -66,7 +66,7 @@ def street_names(ax, off, ptm, halo, dots=None):
         r = np.r_[0, np.cumsum(np.hypot(*np.diff(c, axis=0).T))]; mid = abs(r - r[k0]) < half
         push = max((((p - c) * nrm).sum(1) * sg)[mid].max(), 0)          # where the real track bulges towards the text
         base = c
-        for o in np.arange(off, off + 14, 0.5):
+        for o in np.arange(off, off + 14, 0.5) + sum(extra):
             c = base + sg * nrm * (o * ptm + push); r = np.r_[0, np.cumsum(np.hypot(*np.diff(c, axis=0).T))]
             at = r[k0] - half + (ends[:-1] + ends[1:]) / 2 * ptm
             if dots is None:
