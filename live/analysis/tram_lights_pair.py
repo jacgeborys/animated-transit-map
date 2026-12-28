@@ -24,6 +24,7 @@ from tram_lights_map import MAP_AX, VIEW, prepare
 K = 13                                    # circle area, pt^2 per second
 MIN_S, MIN_TRAMS, LABEL_S = 2, 100, {False: 20, True: 30}    # circles: shortest wait drawn, least trams a day, number inside from
 TOP, LW = 70, (2.8, 8.0)                   # line map: s/km where the colour scale ends; line width at 0 and at TOP
+BEND_M = 120                              # street names follow the track smoothed by this much (gaussian sigma)
 FS = 7.5                                  # street names, pt
 # track = the line on the circle map; ramp = classes on the line map (calm -> worst)
 # bg = page, map = ground of the map, dots = circle colour from 2 s to LABEL_S and more
@@ -43,20 +44,33 @@ NAMES = [("Grójecka", 634631, 483843, (-1, 1)), ("Marszałkowska", 637824, 4858
 
 
 def street_names(ax, off, ptm, halo):
-    """Names parallel to the tracks, off points beside the line. Direction = the track along the text, on the straightest route
-    through the point (others may turn off); a bend towards the text pushes it further out."""
+    """Names bent along the tracks, off points beside the line: letter by letter on the smoothed track (BEND_M: only the rough
+    curve, no wobble), on the straightest route through the point (others may turn off)."""
+    from scipy.ndimage import gaussian_filter1d
     ns = pd.read_parquet(C.CACHE / f"net_samples_{C.DATE}.parquet", columns=["shape_id", "m", "x", "y"]).sort_values(["shape_id", "m"])
-    out = []
+    kw = dict(fontsize=FS, fontweight=600, color=S["ink"], ha="center", va="baseline", rotation_mode="anchor")
+    rr = ax.figure.canvas.get_renderer(); px = ax.figure.dpi / 72
+
+    def width(t):                                                        # points, trailing space counted
+        a = ax.text(0, 0, t + ".", **kw); w = a.get_window_extent(rr).width / px; a.remove(); return w
     for nm, x, y, side in NAMES:
-        half = len(nm) * 0.275 * FS * ptm                                       # half of the text length, m
+        w0 = width(""); ends = np.array([width(nm[:k]) - w0 + 0.3 * k for k in range(len(nm) + 1)]); half = ends[-1] / 2 * ptm
         d = np.hypot(ns.x - x, ns.y - y); near = ns.loc[d.groupby(ns.shape_id).idxmin()]; near = near[d[near.index] < d.min() + 30]
-        ps = [ns.loc[(ns.shape_id == q.shape_id) & (ns.m - q.m).abs().le(max(half, 250)), ["x", "y"]].to_numpy() for q in near.itertuples()]
-        p = max(ps, key=lambda v: np.hypot(*(v[-1] - v[0]))); u = p[-1] - p[0]; u = u / np.hypot(*u); nrm = np.array([-u[1], u[0]])
-        nrm = nrm if nrm @ side > 0 else -nrm; a = (np.degrees(np.arctan2(u[1], u[0])) + 90) % 180 - 90
-        c = p.mean(0) + nrm * (off * ptm + max(((p - p.mean(0)) @ nrm).max(), 0))
-        out.append(ax.text(*c, nm, rotation=a, rotation_mode="anchor", ha="center", va="center", fontsize=FS, fontweight=600, color=S["ink"],
-                           path_effects=halo, zorder=9))
-    return out
+        ps = [ns.loc[(ns.shape_id == q.shape_id) & (ns.m - q.m).abs().le(half + 2 * BEND_M), ["x", "y"]].to_numpy() for q in near.itertuples()]
+        p = max(ps, key=lambda v: np.hypot(*(v[-1] - v[0])))
+        p = p if p[-1, 0] >= p[0, 0] else p[::-1]                        # read from left to right
+        c = gaussian_filter1d(p, BEND_M / 10, axis=0, mode="nearest"); u = np.gradient(c, axis=0); u /= np.hypot(*u.T)[:, None]
+        nrm = np.c_[-u[:, 1], u[:, 0]]; sg = 1 if nrm[len(c) // 2] @ side > 0 else -1; k0 = np.hypot(*(c - [x, y]).T).argmin()
+        r = np.r_[0, np.cumsum(np.hypot(*np.diff(c, axis=0).T))]; mid = abs(r - r[k0]) < half
+        push = max((((p - c) * nrm).sum(1) * sg)[mid].max(), 0)          # where the real track bulges towards the text
+        c = c + sg * nrm * (off * ptm + push); r = np.r_[0, np.cumsum(np.hypot(*np.diff(c, axis=0).T))]
+        at = r[k0] - half + (ends[:-1] + ends[1:]) / 2 * ptm
+        assert at[0] > 0 and at[-1] < r[-1], nm
+        for fx, z in ((halo, 8.8), ([], 9)):                             # all halos first, or they would cut the next letter
+            for ch, a in zip(nm, at):
+                q, t = (np.array([np.interp(a, r, v[:, k]) for k in (0, 1)]) for v in (c, u))
+                t = t / np.hypot(*t); q = q - np.array([-t[1], t[0]]) * 0.35 * FS * ptm
+                ax.text(*q, ch, rotation=np.degrees(np.arctan2(t[1], t[0])), path_effects=fx, zorder=z, **kw)
 
 
 def render(seg, J, near):
@@ -76,7 +90,7 @@ def render(seg, J, near):
     dot = lambda v: ramp((v - MIN_S) / (LABEL_S[near] - MIN_S))       # full colour exactly where the numbers start
     for y in (MAP_AX[1], MAP_AX[1] + MAP_AX[3]):
         fig.add_artist(plt.Line2D([0, 1], [y, y], color=S["rule"], lw=1.1, zorder=11))
-    halo = [pe.withStroke(linewidth=2.2, foreground=S["map"])]
+    halo = [pe.Stroke(linewidth=2.2, foreground=S["map"])]
     fig.text(0.95, 0.975, f"{int(C.DATE[6:])}.{int(C.DATE[4:6])}.{C.DATE[:4]}, cały dzień", fontsize=11, color=S["ink2"], ha="right", va="top")
     fig.text(0.05, 0.025, "Dane: GPS ZTM, OpenStreetMap; " + ("czas na światłach częściowo szacowany" if near else "postój przed sygnalizacją"), fontsize=9, color=S["ink2"], va="center")
     lx = fig.add_axes([0, 0, 1, 1], zorder=10); lx.axis("off"); lx.set_xlim(0, 1); lx.set_ylim(0, 1)
