@@ -1,7 +1,8 @@
 """
 Race of two average trams (live GPS) over 3.5 km towards the centre: Grójecka vs Sobieskiego (real tracks on the city map, same scale).
 Every wait before the lights leaves a red clot on the track, area = seconds; platform dwell = white dot.
-    TA_DATE=20261209 py -3.11 tram_race.py [--stills]     -> _output/tram/anim/wyscig_<date>.mp4 / wyscig_still_<date>.png
+    TA_DATE=20261209 py -3.11 tram_race.py [--stills] [--look shade|outline|plain]
+    -> _output/tram/anim/wyscig_<date>_<look>.mp4 / wyscig_still_<date>_<look>.png
 Each tram is the AVERAGE of all trips in the window (--hours, default 7-9): mean moving time + mean wait at every place.
 """
 import argparse, json, os, subprocess, sys
@@ -14,7 +15,6 @@ import matplotlib.patheffects
 import matplotlib.pyplot as plt
 import bus_anim as BA
 import ta_config as C
-import pngs as P
 
 FFMPEG = r"C:\ffmpeg\bin\ffmpeg.exe"
 L = 3500                                  # m raced
@@ -28,6 +28,33 @@ Y0, Y1 = 0.215, 0.765                     # start / finish of the tracks (figure
 XL = (0.27, 0.73)
 MAP_Y = (0.18, 0.80)                       # city map under each track (figure), rotated so that the street runs vertically
 GAP = 0.006                               # half of the gap between the two maps
+LOOKS = ("shade", "outline", "plain")     # map finish: soft shadows / thin contours / flat
+
+
+def bahnschrift():
+    """matplotlib only sees the default weight of a variable font: cut static weights of Windows' Bahnschrift into _cache
+    (Microsoft font - never commit them)."""
+    from matplotlib import font_manager as fm
+    d = C.CACHE / "fonts"; d.mkdir(parents=True, exist_ok=True)
+    for w in (400, 600, 700):
+        f = d / f"bahnschrift_{w}.ttf"
+        if not f.exists():
+            from fontTools.ttLib import TTFont
+            from fontTools.varLib import instancer
+            t = instancer.instantiateVariableFont(TTFont(r"C:\Windows\Fonts\bahnschrift.ttf"), {"wght": w, "wdth": 100})
+            for n in list(t["name"].names):
+                if n.nameID in (16, 17, 21, 22, 25):
+                    t["name"].removeNames(nameID=n.nameID)
+            sub = {400: "Regular", 600: "SemiBold", 700: "Bold"}[w]
+            for i, v in ((1, "Bahnschrift Race"), (2, sub), (4, f"Bahnschrift Race {sub}"), (6, f"BahnschriftRace-{sub}")):
+                t["name"].setName(v, i, 3, 1, 0x409); t["name"].setName(v, i, 1, 0, 0)
+            t["OS/2"].usWeightClass = w; t.save(f)
+        fm.fontManager.addfont(str(f))
+    return ["Bahnschrift Race"]
+
+
+HEAD = bahnschrift()
+plt.rcParams["font.family"] = HEAD
 
 
 def signal_clusters(g):
@@ -160,17 +187,17 @@ def city_map(r, i):
     rot = lambda q: np.c_[(q - r["p0"]) @ [u[1], -u[0]], (q - r["p0"]) @ u]
     cor = np.array([r["p0"] + a * np.array([u[1], -u[0]]) + b * u for a in (a0, a1) for b in (b0, b1)])
     bb = tuple(gpd.GeoSeries([shapely.MultiPoint(cor).envelope.buffer(200)], crs=C.CRS).to_crs(4326).total_bounds)
-    SP = BA._SPOT
+    SP, look = BA._SPOT, r["look"]
     fig = plt.figure(figsize=((x1 - x0) * 8, (MAP_Y[1] - MAP_Y[0]) * 10), dpi=270, facecolor=SP["bg"])
     ax = fig.add_axes([0, 0, 1, 1]); ax.axis("off"); ax.set_xlim(a0, a1); ax.set_ylim(b0, b1)
     quad = shapely.MultiPoint(cor).convex_hull.buffer(50)
 
-    def polys(g, col, z, amin=30):
+    def polys(g, col, z, amin=30, shift=(0, 0), **kw):
         g = g.to_crs(C.CRS).geometry
         g = g[g.geom_type.isin(["Polygon", "MultiPolygon"])]
         g = g[g.intersects(quad)]
-        ax.add_collection(PolyCollection([rot(np.asarray(q.exterior.coords)[:, :2]) for m in g for q in getattr(m, "geoms", [m])
-                                          if q.area > amin], facecolors=col, linewidths=0, zorder=z))
+        ax.add_collection(PolyCollection([rot(np.asarray(q.exterior.coords)[:, :2]) + shift for m in g for q in getattr(m, "geoms", [m])
+                                          if q.area > amin], facecolors=col, zorder=z, **{"linewidths": 0, **kw}))
     for f in BA.GREEN_LAYERS:
         polys(gpd.read_file(BA.BASEMAP / f"{f}.gpkg", bbox=bb, columns=[]), SP["green"], 1)
     w = gpd.read_file(C.OSM_ROADS.parent / "water.gpkg", bbox=bb).to_crs(C.CRS).geometry
@@ -178,9 +205,30 @@ def city_map(r, i):
     if len(w):                                                       # with holes: a fort inside its moat is not water
         gpd.GeoSeries([shapely.transform(g, rot) for g in w]).plot(ax=ax, color=SP["water"], linewidth=0, zorder=2, aspect=None)
         ax.set_xlim(a0, a1); ax.set_ylim(b0, b1)
-    polys(gpd.read_file(BA.BASEMAP / "buildings.gpkg", bbox=bb, columns=[]), "#bfbdb7", 3)
+    if look != "plain":                    # parks and water: a darker band inside their edge (atlas style)
+        from matplotlib.colors import to_rgb
+        from scipy.ndimage import gaussian_filter
+        fig.canvas.draw(); px = np.asarray(fig.canvas.buffer_rgba())[:, :, :3].astype(float)
+        sigma, k = (7, 0.30) if look == "shade" else (1.6, 0.55)
+        ov = np.zeros((*px.shape[:2], 4))
+        for key, dark in (("green", "#5f7a55"), ("water", "#3f6c8f")):
+            m = (np.abs(px - np.array(to_rgb(SP[key])) * 255).max(axis=2) < 6).astype(float)
+            a = m * (1 - gaussian_filter(m, sigma, mode="nearest")) * 2 * k
+            ov[m > 0, :3] = to_rgb(dark); ov[..., 3] = np.maximum(ov[..., 3], np.clip(a, 0, 1))
+        ax.imshow(ov, extent=(a0, a1, b0, b1), aspect="auto", zorder=2.5); ax.set_xlim(a0, a1); ax.set_ylim(b0, b1)
+    bld = gpd.read_file(BA.BASEMAP / "buildings.gpkg", bbox=bb, columns=[])
+    if look == "shade":                    # light from the upper left
+        for d_, c_ in ((11, "#c3c1bb"), (6, "#b2b0aa")):
+            polys(bld, c_, 2.8, shift=(d_, -d_))
+    polys(bld, "#c6c4be" if look == "shade" else "#bfbdb7", 3,
+          **(dict(linewidths=0.35, edgecolors="#9b9992") if look == "outline" else {}))
     rd = gpd.read_file(C.OSM_ROADS, bbox=bb, columns=["hierarchy"]).to_crs(C.CRS)
     h = rd.hierarchy.astype(float)
+    if look == "outline":                  # casing under the main streets
+        for lo, hi, lw in ((3, 4, 3.2), (0, 3, 4.0)):
+            g = rd[(h > lo) & (h <= hi)].geometry
+            ax.add_collection(LineCollection([rot(np.asarray(q.coords)[:, :2]) for m in g for q in getattr(m, "geoms", [m])],
+                                             colors="#a9a7a0", linewidths=lw, capstyle="round", zorder=4))
     for lo, hi, lw, col in ((5, 99, 0.7, "#dedcd6"), (4, 5, 1.6, "#e2e0da"), (3, 4, 2.4, "#e6e4de"), (0, 3, 3.2, "#e9e7e2")):
         g = rd[(h > lo) & (h <= hi)].geometry
         ax.add_collection(LineCollection([rot(np.asarray(q.coords)[:, :2]) for m in g for q in getattr(m, "geoms", [m])],
@@ -231,12 +279,14 @@ def figure(lanes):
     fig = plt.figure(figsize=(8, 10), dpi=135, facecolor=BG)
     ax = fig.add_axes([0, 0, 1, 1]); ax.axis("off"); ax.set_xlim(0, 1); ax.set_ylim(0, 1)
     T = lambda x, y, s, **k: ax.text(x, y, s, **{**dict(color=INK, va="center", zorder=9), **k})
-    T(0.05, 0.976, "Wyścig tramwajów:\n3,5 km w stronę centrum", fontsize=23, fontweight=800, family=P.HEAD, va="top", linespacing=1.05)
+    T(0.05, 0.976, "Wyścig tramwajów:\n3,5 km w stronę centrum", fontsize=23, fontweight=800, family=HEAD, va="top", linespacing=1.05)
     T(0.95, 0.971, lanes[0]["label"], fontsize=9.5, color=INK2, ha="right", va="top")
     halo = dict(path_effects=[matplotlib.patheffects.withStroke(linewidth=2.8, foreground="#d6d4ce")])
     for i, r in enumerate(lanes):
         im, ext = r["map"]
         ax.imshow(im, extent=ext, aspect="auto", zorder=0.5, interpolation="antialiased")
+        if r["look"] == "outline":
+            ax.plot([ext[0], ext[1], ext[1], ext[0], ext[0]], [ext[2], ext[2], ext[3], ext[3], ext[2]], color="#8b8982", lw=0.8, zorder=0.6)
     ax.set_xlim(0, 1); ax.set_ylim(0, 1)
 
     def track(r, x):
@@ -248,8 +298,13 @@ def figure(lanes):
     dyn = []
     for i, (r, x) in enumerate(zip(lanes, XL)):
         s = -1 if i == 0 else 1; ha = "right" if i == 0 else "left"
-        T((0.05, 0.95)[i], 0.827, r["street"], fontsize=20, fontweight=800, family=P.HEAD, ha="left" if i == 0 else "right")
+        T((0.05, 0.95)[i], 0.827, r["street"], fontsize=20, fontweight=800, family=HEAD, ha="left" if i == 0 else "right")
         at = track(r, x)
+        if r["look"] == "shade":           # soft shadow under the track
+            for lw, al in ((17, 0.05), (14, 0.06), (11.5, 0.08)):
+                qx, qy = at(GR); ax.plot(qx + 0.0015, qy - 0.0015, color="#000000", alpha=al, lw=lw, solid_capstyle="round", zorder=1.5)
+        elif r["look"] == "outline":
+            ax.plot(*at(GR), color="#77756f", lw=10.6, solid_capstyle="round", solid_joinstyle="round", zorder=1.5)
         ax.plot(*at(GR), color=TRACK, lw=9, solid_capstyle="round", solid_joinstyle="round", zorder=2)
         for n, m in r["stops"]:
             qx, qy = at(m)
@@ -266,7 +321,7 @@ def figure(lanes):
                                   ha="left" if i == 0 else "right", **halo)))
         head, = ax.plot([x], [Y0], marker="s", ms=13, color=INK, mec="#ffffff", mew=1.4, zorder=8)
         clock = slots(fig, ax, "00:00", 0.05 if i == 0 else 0.95, 0.132, i == 1,
-                      dict(fontsize=32, fontweight=800, family=P.HEAD, color=INK, va="center", zorder=9))
+                      dict(fontsize=32, fontweight=800, family=HEAD, color=INK, va="center", zorder=9))
         kw = dict(fontsize=11.5, fontweight=700, color=RED, va="center", zorder=9)
         lost = slots(fig, ax, "na światłach 0:00", 0.05 if i == 0 else 0.95, 0.092, i == 1, kw)
         dyn.append((r, at, done, dots, head, clock, lost))
@@ -316,12 +371,15 @@ def part(args):
 def main():
     a = argparse.ArgumentParser(); a.add_argument("--stills", action="store_true")
     a.add_argument("--hours", default="7-9", help="trips starting the section between these hours")
+    a.add_argument("--look", choices=LOOKS, default="shade", help="map finish")
     a.add_argument("--stats", action="store_true", help="print the figures only"); a = a.parse_args()
     lanes = load(tuple(map(int, a.hours.split("-"))))
     if a.stats:
         return
     d = f"{int(C.DATE[6:])}.{int(C.DATE[4:6])}.{C.DATE[:4]}"
     lanes[0]["label"] = "średni przejazd\n" + d + ", " + "–".join(f"{h}:00" for h in a.hours.split("-"))
+    for r in lanes:
+        r["look"] = a.look
     with ProcessPoolExecutor(2) as ex:
         for r, m in zip(lanes, ex.map(city_map, lanes, (0, 1))):
             r["map"] = m
@@ -333,14 +391,14 @@ def main():
         for t in (min(r["T"] for r in lanes) * 0.6, end):
             draw(t); fig.canvas.draw(); ims.append(Image.fromarray(np.asarray(fig.canvas.buffer_rgba())).convert("RGB"))
         o = Image.new("RGB", (ims[0].width * 2, ims[0].height)); [o.paste(m, (n * m.width, 0)) for n, m in enumerate(ims)]
-        o.save(out / f"wyscig_still_{C.DATE}.png"); return
+        o.save(out / f"wyscig_still_{C.DATE}_{a.look}.png"); return
     ts = np.r_[np.arange(0, end, SPEED / FPS), np.full(HOLD_S * FPS, end)]
     n = max(2, min(8, (os.cpu_count() or 4) // 2))       # ~0.3 GB each
     tmp = C.CACHE / "race_parts"; tmp.mkdir(exist_ok=True)
     with ProcessPoolExecutor(n) as ex:
         fs = list(ex.map(part, [(lanes, q, str(tmp / f"p{i}.mp4")) for i, q in enumerate(np.array_split(ts, n))]))
     lst = tmp / "list.txt"; lst.write_text("".join(f"file '{f}'\n" for f in fs).replace("\\", "/"), encoding="utf8")
-    fo = out / f"wyscig_{C.DATE}.mp4"
+    fo = out / f"wyscig_{C.DATE}_{a.look}.mp4"
     subprocess.run([FFMPEG, "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", str(lst), "-c", "copy",
                     "-movflags", "+faststart", str(fo)], check=True)
     print(fo, f"{len(ts) / FPS:.0f} s")

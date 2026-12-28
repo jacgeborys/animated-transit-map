@@ -532,8 +532,8 @@ Broniewskiego 55, Puławska × Rakowiecka 53, Dw. Wileński 52) + lines vs the r
   The smear-zone measurement above came from those bins, so the true after-stop zone is probably shorter than 100 m
   (tram_anim.py itself uses the midpoint correctly). Fixing slow_running would shift its rankings slightly — not done yet.
 
-**Race of two trams (23.12, `tram_race.py`):** `TA_DATE=20261209 py -3.11 tram_race.py [--stills|--stats] [--hours 7-9]` (~35 s)
--> `_output/tram/anim/wyscig_<date>.mp4` (4:5, 30x speed) / `wyscig_still_<date>.png`. Grójecka vs Sobieskiego, 3.5 km towards
+**Race of two trams (23.12, `tram_race.py`):** `TA_DATE=20261209 py -3.11 tram_race.py [--stills|--stats] [--hours 7-9] [--look shade|outline|plain]` (~35 s)
+-> `_output/tram/anim/wyscig_<date>_<look>.mp4` (4:5, 30x speed) / `wyscig_still_<date>_<look>.png`. Grójecka vs Sobieskiego, 3.5 km towards
 the centre, ending on ARRIVAL at the stops Pl. Zawiszy / Spacerowa (dwell at the finish stop not counted), just past the lights
 of the big junction before them.
 - **Average tram** (default 7-9 h; was one median trip): mean moving time per 10 m + mean wait at every stop / set of
@@ -549,6 +549,10 @@ of the big junction before them.
 - Tracks follow the real GTFS shape (`track()`) on the real city map (`city_map()`), both rotated so the street runs roughly
   vertically, same scale. Texts minimal;
   counters in fixed digit cells (`slots()`), so they never jump. Not posted yet.
+- **Look (28.12):** `--look shade` (default) = soft building / track shadows + darker inner band on parks and water; `outline` =
+  thin contours and map frame; `plain` = the old flat map. Font: Bahnschrift (DIN, road signs) instead of Montserrat + Inter.
+  It is a variable font and matplotlib sees only its default weight, so `bahnschrift()` cuts static weights into `_cache/fonts`
+  (Microsoft font, never commit). National Geographic's own font is Geograph (Klim, paid).
 
 **Static city map "Gdzie tramwaje stoją na światłach" (23.12, `tram_lights_map.py`):** `TA_DATE=20261209 py -3.11
 tram_lights_map.py [--pal cream,teal] [--stats]` (~25 s) -> `_output/tram/png/<date>/swiatla_odcinki_<palette>.png`. Companion of the race.
