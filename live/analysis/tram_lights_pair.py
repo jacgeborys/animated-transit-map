@@ -31,7 +31,8 @@ FS = 7.5                                  # street names, pt
 S = dict(bg="#faf8f5", map="#e8e5de", water="#b9d0df", green="#d3dfc8", road="#ffffff", ink="#15171c", ink2="#55585e", rule="#8d8b85",
          track="#2b3740", edge="#ffffff", dots=["#f4a698", "#e8574f", "#cf0a1c"], ring="#ffffff",
          # cyan -> orange THROUGH pale aqua and cream: a direct mix of the two is a dirty grey
-         ramp=["#1fb3d1", "#5cc8d6", "#ffd98a", "#ff9a3c", "#ee4a30", "#cc1044", "#560a38"])
+         # lightest -> darkest (L 85 -> 18); the pale end needs the dark outline on the light ground
+         ramp=["#86e3f0", "#c9dfc0", "#fbc65c", "#ff9238", "#ea4630", "#c60f43", "#560a38"], outline="#6f8790")
 
 
 # street names run along the track: point on it, side of the line (dx, dy)
@@ -123,7 +124,7 @@ def render(seg, J, near):
     P2 = np.concatenate([np.stack([q["xy"][:-1], q["xy"][1:]], 1) for q in seg])           # one little piece per 10 m of track
     v = np.concatenate([(q["smooth"][:-1] + q["smooth"][1:]) / 2 for q in seg]); f = np.clip(np.nan_to_num(v) / TOP, 0, 1)
     o = np.argsort(f); P2, f = P2[o], f[o]; lw = LW[0] + (LW[1] - LW[0]) * f
-    ax.add_collection(LineCollection(P2, colors=S["edge"], linewidths=lw + 1.6, capstyle="round", zorder=4))
+    ax.add_collection(LineCollection(P2, colors=S["outline"], linewidths=lw + 1.6, capstyle="round", zorder=4))
     ax.add_collection(LineCollection(P2, colors=heat(f), linewidths=lw, capstyle="round", zorder=5))
     lx.text(0.60, 0.944, "sekundy postoju na 1 km trasy", fontsize=10.5, color=S["ink2"], va="center")
     x = np.linspace(0.605, 0.945, 300); t = np.linspace(0, 1, 300)

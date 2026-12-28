@@ -582,7 +582,8 @@ per map: circles = average wait per tram at each junction, lines = seconds per k
 - **Lines = smooth profile (28.12, replaced classes and 1 km pieces):** `seg["smooth"]` in `prepare()`: waits spread along the track with a
   gaussian (`SMOOTH_M` 300 m), all trips, both directions, only tracks running parallel. One 52 s junction peaks at ~70 s/km. Not
   rescaled at route ends (that painted short terminus branches dark). Colour cyan -> cream -> orange -> crimson -> plum
-  (chosen to go with the posted bus map; cream in between, a direct cyan-orange mix is a dirty grey), width grows too;
+  (chosen to go with the posted bus map; cream in between, a direct cyan-orange mix is a dirty grey), from ICY cyan so that
+  it runs lightest -> darkest, with a thin slate outline (without it the pale lines fade into the ground), width grows too;
   scale ends at 70 s/km (`TOP`).
 - Sobieskiego: 18-20 s/km on the raced part (Grójecka 69). South of it the dark spot = Al. Wilanowska x Al. Rzeczypospolitej (52 s, stop
   Sobieskiego), almost all of it the ESTIMATED platform wait southbound (~80 s per tram) -> check on site before quoting it.
