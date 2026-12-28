@@ -550,7 +550,7 @@ of the big junction before them.
   vertically, same scale. Texts minimal;
   counters in fixed digit cells (`slots()`), so they never jump. Not posted yet.
 - **Look (28.12):** `--look shade` (default) = soft building / track shadows + darker inner band on parks and water; `outline` =
-  thin contours and map frame; `plain` = the old flat map. Font: Bahnschrift (DIN, road signs) instead of Montserrat + Inter.
+  thin contours; both have a thin frame around each map, inset to the text margins (`EDGE`); `plain` = the old flat map. Font: Bahnschrift (DIN, road signs) instead of Montserrat + Inter.
   It is a variable font and matplotlib sees only its default weight, so `bahnschrift()` cuts static weights into `_cache/fonts`
   (Microsoft font, never commit). National Geographic's own font is Geograph (Klim, paid).
 

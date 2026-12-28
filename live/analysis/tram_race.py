@@ -27,7 +27,7 @@ K = 12                                    # clot area, pt^2 per second
 Y0, Y1 = 0.215, 0.765                     # start / finish of the tracks (figure)
 XL = (0.27, 0.73)
 MAP_Y = (0.18, 0.80)                       # city map under each track (figure), rotated so that the street runs vertically
-GAP = 0.006                               # half of the gap between the two maps
+GAP, EDGE = 0.010, 0.05                   # half of the gap between the two maps; page margin (= the texts)
 LOOKS = ("shade", "outline", "plain")     # map finish: soft shadows / thin contours / flat
 
 
@@ -179,7 +179,7 @@ def city_map(r, i):
     import shapely
     from matplotlib.collections import LineCollection, PolyCollection
     d = r["p1"] - r["p0"]; n = np.hypot(*d); u = d / n
-    x0, x1 = (0, 0.5 - GAP) if i == 0 else (0.5 + GAP, 1)
+    x0, x1 = (EDGE, 0.5 - GAP) if i == 0 else (0.5 + GAP, 1 - EDGE)
     mx = 8 / 10 * L / (Y1 - Y0)                                      # metres per figure width
     my = L / (Y1 - Y0)
     a0, a1 = (x0 - XL[i]) * mx, (x1 - XL[i]) * mx                    # across / along the street, metres
@@ -285,8 +285,9 @@ def figure(lanes):
     for i, r in enumerate(lanes):
         im, ext = r["map"]
         ax.imshow(im, extent=ext, aspect="auto", zorder=0.5, interpolation="antialiased")
-        if r["look"] == "outline":
-            ax.plot([ext[0], ext[1], ext[1], ext[0], ext[0]], [ext[2], ext[2], ext[3], ext[3], ext[2]], color="#8b8982", lw=0.8, zorder=0.6)
+        if r["look"] != "plain":           # frame: the two maps read as separate
+            ax.plot([ext[0], ext[1], ext[1], ext[0], ext[0]], [ext[2], ext[2], ext[3], ext[3], ext[2]], color="#5d5c58", lw=1.1,
+                    solid_joinstyle="miter", zorder=1.2)
     ax.set_xlim(0, 1); ax.set_ylim(0, 1)
 
     def track(r, x):
@@ -325,8 +326,9 @@ def figure(lanes):
         kw = dict(fontsize=11.5, fontweight=700, color=RED, va="center", zorder=9)
         lost = slots(fig, ax, "na światłach 0:00", 0.05 if i == 0 else 0.95, 0.092, i == 1, kw)
         dyn.append((r, at, done, dots, head, clock, lost))
-    ax.plot([XL[0] + 0.02, XL[1] - 0.02], [Y0, Y0], color=INK, lw=0.8, ls=(0, (3, 3)), zorder=1)
-    T(0.5, Y0 + 0.011, "start", fontsize=8.5, fontweight=700, ha="center", **halo)
+    for xa, xb, xt in ((XL[0] + 0.02, 0.5 - GAP, 0.44), (0.5 + GAP, XL[1] - 0.02, 0.56)):
+        ax.plot([xa, xb], [Y0, Y0], color=INK, lw=0.8, ls=(0, (3, 3)), zorder=1)
+        T(xt, Y0 + 0.011, "start", fontsize=8.5, fontweight=700, ha="center", **halo)
     for x, c, t in ((0.06, RED, "na światłach"), (0.20, "#ffffff", "na przystanku")):
         ax.scatter([x], [0.042], s=55, c=c, edgecolors="#ffffff", linewidths=0.7, zorder=9); T(x + 0.014, 0.042, t, fontsize=8.5, color=INK2)
     T(0.95, 0.042, "Dane: GPS ZTM, OpenStreetMap; czas na światłach częściowo szacowany", fontsize=7, color=INK2, ha="right")
