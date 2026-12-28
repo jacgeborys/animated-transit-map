@@ -24,18 +24,22 @@ from tram_lights_map import MAP_AX, VIEW, prepare
 K = 13                                    # circle area, pt^2 per second
 MIN_S, MIN_TRAMS, LABEL_S = 2, 100, {False: 20, True: 30}    # circles: shortest wait drawn, least trams a day, number inside from
 TOP, LW = 70, (2.8, 8.0)                   # line map: s/km where the colour scale ends; line width at 0 and at TOP
-FS = 8.5                                  # street names, pt
+FS = 7.5                                  # street names, pt
 # track = the line on the circle map; ramp = classes on the line map (calm -> worst)
 # bg = page, map = ground of the map, dots = circle colour from 2 s to LABEL_S and more
 S = dict(bg="#faf8f5", map="#e8e5de", water="#b9d0df", green="#d3dfc8", road="#ffffff", ink="#15171c", ink2="#55585e", rule="#8d8b85",
          track="#2b3740", edge="#ffffff", dots=["#f4a698", "#e8574f", "#cf0a1c"], ring="#ffffff",
-         ramp=["#3cc3d9", "#a3a4dc", "#f2608c", "#dc1040", "#560a38"])      # strictly light -> dark: cyan, lilac, pink, crimson, plum
+         # cyan -> orange THROUGH pale aqua and cream: a direct mix of the two is a dirty grey
+         ramp=["#1fb3d1", "#5cc8d6", "#ffd98a", "#ff9a3c", "#ee4a30", "#cc1044", "#560a38"])
 
 
 # street names run along the track: point on it, side of the line (dx, dy)
 NAMES = [("Grójecka", 634631, 483843, (-1, 1)), ("Marszałkowska", 637824, 485810, (1, 1)), ("Sobieskiego", 639812, 482555, (1, 1)),
          ("Targowa", 639400, 489080, (-1, -1)), ("Marymoncka", 633218, 493043, (1, 1)), ("Grochowska", 643423, 488333, (1, 1)),
-         ("Al. Jerozolimskie", 638610, 487259, (-1, 1)), ("Al. Solidarności", 637562, 488690, (1, -1))]
+         ("Al. Jerozolimskie", 638610, 487259, (-1, 1)), ("Al. Solidarności", 637562, 488690, (1, -1)),
+         ("Wołoska", 636780, 482750, (-1, 0)), ("Jagiellońska", 637600, 491280, (1, 1)), ("Połczyńska", 631286, 485723, (1, -1)),
+         ("Powstańców Śląskich", 630640, 487400, (1, 0)), ("Broniewskiego", 633800, 490825, (1, 1)), ("Obozowa", 633090, 488582, (0, 1)),
+         ("Puławska", 638340, 482600, (1, 0))]
 
 
 def street_names(ax, off, ptm, halo):
