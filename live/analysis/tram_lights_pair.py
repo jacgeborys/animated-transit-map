@@ -134,7 +134,7 @@ def render(seg, J, near):
     save("skrzyzowania", "Czas na światłach\nna skrzyżowaniach")
     # 1b. the same junctions, all trams of the day together: tram_h of movements_<date>.csv = the hours quoted in the post
     if near:
-        q = pd.read_csv(C.OUT / f"movements_{C.DATE}.csv").groupby("j").agg(x=("x", "first"), y=("y", "first"), h=("tram_h", "sum")); q = q[q.h >= MIN_H]
+        q = pd.read_csv(C.OUT / f"movements_{C.DATE}.csv").groupby("j").agg(x=("x", "first"), y=("y", "first"), h=("tram_h", "sum")); q = q[(q.h >= MIN_H) & q.index.isin(J.attrs["lit"])]
         circles(*(q[c].to_numpy(float) for c in ("x", "y", "h")), K_H, MIN_H, LABEL_H, "wszystkie tramwaje, godziny na dobę", (1, 5, 20))
         save("lacznie", "Łączny czas na światłach\nna skrzyżowaniach")
     # 2. routes

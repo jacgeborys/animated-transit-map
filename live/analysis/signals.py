@@ -32,6 +32,12 @@ SIG_MERGE_M = 60
 APPROACH_M  = 90
 
 
+def is_light(tags):
+    """True = a real traffic light. signals.json also holds plain road / footway crossings of the tracks (tram_level_crossing,
+    tram_crossing) without any signal, e.g. at stop Stare Miasto."""
+    return tags.get("highway") == "traffic_signals" or tags.get("crossing") == "traffic_signals" or any(k.startswith("traffic_signals") for k in tags)
+
+
 def load_signals():
     d = json.loads((C.CACHE / "signals.json").read_text(encoding="utf-8"))
     el = [e for e in d["elements"] if e["type"] == "node"]

@@ -18,8 +18,10 @@ from matplotlib.collections import LineCollection
 import ta_config as C
 import bus_anim as BA
 import pngs as P
+from signals import is_light
 from social_style import bahnschrift
 
+LIT_M = 80                 # a junction counts only with a real light on the track (<= 18 m) this close
 TERM = 400                 # m at both ends of a trip left out
 MIN_TRIPS = 15             # shapes with fewer trips a day (depot runs) are not used
 NODE_M = 250               # branching points closer than this = one node
@@ -78,11 +80,14 @@ def prepare(near=True):
     top = mv.sort_values("w", ascending=False).drop_duplicates("grp").set_index("grp").name
     n = ob.shape_id.value_counts(); shapes = [s for s in n.index if n[s] >= MIN_TRIPS]
     G = {s: g for s, g in ns[ns.shape_id.isin(shapes)].groupby("shape_id")}
-    e = [q for q in json.load(open(C.HERE / "_cache" / "signals.json", encoding="utf8"))["elements"] if q["type"] == "node"]
+    e = [q for q in json.load(open(C.HERE / "_cache" / "signals.json", encoding="utf8"))["elements"] if q["type"] == "node" and is_light(q.get("tags", {}))]
     SX = np.c_[Transformer.from_crs(4326, C.CRS, always_xy=True).transform([q["lon"] for q in e], [q["lat"] for q in e])]
     JX = mv[["x", "y"]].to_numpy()
     from scipy.spatial import cKDTree
-    sigT, jT = cKDTree(SX), cKDTree(JX)
+    jT = cKDTree(JX)
+    on = cKDTree(np.vstack([np.c_[g.x, g.y] for g in G.values()])).query(SX)[0] < 18
+    mv["lit"] = cKDTree(SX[on]).query(JX)[0] <= LIT_M; lit = set(mv.grp[mv.lit])
+    print(f"junctions without a traffic light, left out: {(~mv.lit).sum()} of {len(mv)}, {mv.w[~mv.lit].sum():.0f} tram-h")
 
     # --- waits at lights: per shape a list of (m, seconds of all trips, junction)
     loss, passed, jl = defaultdict(list), defaultdict(float), defaultdict(float)
@@ -93,7 +98,7 @@ def prepare(near=True):
         T = cKDTree(xy); d, k = T.query(SX); lights = clusters(m[k[d < 18]])
         mid = np.array([(u + v) / 2 for u, v in lights])
         jd, ji = jT.query(np.c_[np.interp(mid, m, xy[:, 0]), np.interp(mid, m, xy[:, 1])]) if len(mid) else ([], [])
-        js = [mv.grp.iloc[i] if q < 100 else None for q, i in zip(jd, ji)]
+        js = [mv.grp.iloc[i] if q < 100 and mv.grp.iloc[i] in lit else None for q, i in zip(jd, ji)]
         seen = set()
         for z, u in zip(js, mid):
             if z is not None and a < u < b and z not in seen:
@@ -110,7 +115,7 @@ def prepare(near=True):
                     jl[js[i]] += t[w].sum()
         if near and s in nrs:
             for j, h in nrs[s].hidden_s.clip(lower=0).groupby(nrs[s].j).sum().items():
-                if j in mv.index and h > 0:
+                if j in mv.index and h > 0 and mv.grp[j] in lit:
                     u = m[T.query(mv.loc[j, ["x", "y"]].to_numpy(float))[1]]
                     if a < u < b:
                         loss[s].append((u - 30, h)); z = mv.grp[j]; jl[z] += h
@@ -205,6 +210,7 @@ def prepare(near=True):
     R = pd.DataFrame({"s": pd.Series(num), "km": pd.Series(den)}).fillna(0); R["skm"] = R.s / R.km
     print(f"{len(G)} shapes, {len(nodes)} nodes, {len(seg)} stretches; at lights {sum(jl.values()) / 3600:.0f} tram-h; "
           f"standing with no light ahead, left out: {dropped / 3600:.0f} tram-h")
+    J.attrs["lit"] = sorted(int(j) for j in mv.index[mv.lit])          # junctions (j) with a light
     return seg, J, R, nodes
 
 
