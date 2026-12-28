@@ -1,7 +1,7 @@
 """
 Race of two average trams (live GPS) over 3.5 km towards the centre: Grójecka vs Sobieskiego (real tracks on the city map, same scale).
 Every wait before the lights leaves a red clot on the track, area = seconds; platform dwell = white dot.
-    TA_DATE=20261209 py -3.11 tram_race.py [--stills] [--look shade|outline|plain]
+    TA_DATE=20261209 py -3.11 tram_race.py [--stills] [--look frame|shade|outline|plain]
     -> _output/tram/anim/wyscig_<date>_<look>.mp4 / wyscig_still_<date>_<look>.png
 Each tram is the AVERAGE of all trips in the window (--hours, default 7-9): mean moving time + mean wait at every place.
 """
@@ -27,8 +27,8 @@ K = 12                                    # clot area, pt^2 per second
 Y0, Y1 = 0.215, 0.765                     # start / finish of the tracks (figure)
 XL = (0.27, 0.73)
 MAP_Y = (0.18, 0.80)                       # city map under each track (figure), rotated so that the street runs vertically
-GAP, EDGE = 0.010, 0.05                   # half of the gap between the two maps; page margin (= the texts)
-LOOKS = ("shade", "outline", "plain")     # map finish: soft shadows / thin contours / flat
+GAP = 0.006                               # half of the gap between the two maps
+LOOKS = ("frame", "shade", "outline", "plain")   # flat map + frame / soft shadows / thin contours / flat, no frame
 
 
 def bahnschrift():
@@ -179,7 +179,7 @@ def city_map(r, i):
     import shapely
     from matplotlib.collections import LineCollection, PolyCollection
     d = r["p1"] - r["p0"]; n = np.hypot(*d); u = d / n
-    x0, x1 = (EDGE, 0.5 - GAP) if i == 0 else (0.5 + GAP, 1 - EDGE)
+    x0, x1 = (0, 0.5 - GAP) if i == 0 else (0.5 + GAP, 1)
     mx = 8 / 10 * L / (Y1 - Y0)                                      # metres per figure width
     my = L / (Y1 - Y0)
     a0, a1 = (x0 - XL[i]) * mx, (x1 - XL[i]) * mx                    # across / along the street, metres
@@ -205,7 +205,7 @@ def city_map(r, i):
     if len(w):                                                       # with holes: a fort inside its moat is not water
         gpd.GeoSeries([shapely.transform(g, rot) for g in w]).plot(ax=ax, color=SP["water"], linewidth=0, zorder=2, aspect=None)
         ax.set_xlim(a0, a1); ax.set_ylim(b0, b1)
-    if look != "plain":                    # parks and water: a darker band inside their edge (atlas style)
+    if look in ("shade", "outline"):       # parks and water: a darker band inside their edge (atlas style)
         from matplotlib.colors import to_rgb
         from scipy.ndimage import gaussian_filter
         fig.canvas.draw(); px = np.asarray(fig.canvas.buffer_rgba())[:, :, :3].astype(float)
@@ -286,7 +286,8 @@ def figure(lanes):
         im, ext = r["map"]
         ax.imshow(im, extent=ext, aspect="auto", zorder=0.5, interpolation="antialiased")
         if r["look"] != "plain":           # frame: the two maps read as separate
-            ax.plot([ext[0], ext[1], ext[1], ext[0], ext[0]], [ext[2], ext[2], ext[3], ext[3], ext[2]], color="#5d5c58", lw=1.1,
+            xa, xb = (-0.02, ext[1]) if i == 0 else (ext[0], 1.02)          # outer side off the page
+            ax.plot([xa, xb, xb, xa, xa], [ext[2], ext[2], ext[3], ext[3], ext[2]], color="#5d5c58", lw=1.1,
                     solid_joinstyle="miter", zorder=1.2)
     ax.set_xlim(0, 1); ax.set_ylim(0, 1)
 
@@ -301,7 +302,7 @@ def figure(lanes):
         s = -1 if i == 0 else 1; ha = "right" if i == 0 else "left"
         T((0.05, 0.95)[i], 0.827, r["street"], fontsize=20, fontweight=800, family=HEAD, ha="left" if i == 0 else "right")
         at = track(r, x)
-        if r["look"] == "shade":           # soft shadow under the track
+        if r["look"] in ("frame", "shade"):   # soft shadow under the track
             for lw, al in ((17, 0.05), (14, 0.06), (11.5, 0.08)):
                 qx, qy = at(GR); ax.plot(qx + 0.0015, qy - 0.0015, color="#000000", alpha=al, lw=lw, solid_capstyle="round", zorder=1.5)
         elif r["look"] == "outline":
@@ -373,7 +374,7 @@ def part(args):
 def main():
     a = argparse.ArgumentParser(); a.add_argument("--stills", action="store_true")
     a.add_argument("--hours", default="7-9", help="trips starting the section between these hours")
-    a.add_argument("--look", choices=LOOKS, default="shade", help="map finish")
+    a.add_argument("--look", choices=LOOKS, default="frame", help="map finish")
     a.add_argument("--stats", action="store_true", help="print the figures only"); a = a.parse_args()
     lanes = load(tuple(map(int, a.hours.split("-"))))
     if a.stats:
