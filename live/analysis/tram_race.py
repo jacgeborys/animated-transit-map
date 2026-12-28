@@ -1,7 +1,7 @@
 """
 Race of two average trams (live GPS) over 3.5 km towards the centre: Grójecka vs Sobieskiego (real tracks on the city map, same scale).
 Every wait before the lights leaves a red clot on the track, area = seconds; platform dwell = white dot.
-    TA_DATE=20261209 py -3.11 tram_race.py [--stills] [--look frame|shade|outline|plain]
+    TA_DATE=20261209 py -3.11 tram_race.py [--stills] [--look frame|shade|outline|plain] [--start]
     -> _output/tram/anim/wyscig_<date>_<look>.mp4 / wyscig_still_<date>_<look>.png
 Each tram is the AVERAGE of all trips in the window (--hours, default 7-9): mean moving time + mean wait at every place.
 """
@@ -29,6 +29,7 @@ Y0, Y1 = 0.150, 0.800                     # start / finish of the tracks (figure
 XL = (0.27, 0.73)
 MAP_Y = (0.115, 0.838)                      # city map under each track (figure), rotated so that the street runs vertically
 GAP = 0.006                               # half of the gap between the two maps
+RED_S, AMBER_S, GREEN_S, FADE_S = 0.7, 0.5, 0.5, 0.35      # --start: traffic light, seconds of VIDEO (green = trams go)
 LOOKS = ("frame", "shade", "outline", "plain")   # flat map + frame / soft shadows / thin contours / flat, no frame
 
 
@@ -322,7 +323,25 @@ def figure(lanes):
         ax.scatter([x], [0.026], s=65, c=c, edgecolors="#ffffff", linewidths=0.7, zorder=9); T(x + 0.014, 0.026, t, fontsize=10.5, color=INK2)
     T(0.95, 0.026, "Dane: GPS ZTM, OpenStreetMap; czas na światłach częściowo szacowany", fontsize=8, color=INK2, ha="right")
 
+    # traffic light over the gap between the maps
+    from matplotlib.patches import FancyBboxPatch
+    ly = (0.568, 0.490, 0.412)
+    box = ax.add_patch(FancyBboxPatch((0.4625, 0.386), 0.075, 0.208, boxstyle="round,pad=0.02", mutation_aspect=0.8, fc="#1b1d22",
+                                      ec="#ffffff", lw=2, zorder=20))
+    glow, lamp = ([ax.scatter([0.5], [y], s=q, c="#3a3d44", linewidths=0, zorder=z) for y in ly] for q, z in ((3000, 21), (1900, 22)))
+    light = [box, *glow, *lamp]
+
+    def signal(v):
+        """v = seconds of video since green; negative = red, then red + amber (Polish sequence)."""
+        op = float(np.clip(1 - (v - GREEN_S) / FADE_S, 0, 1)) if lanes[0].get("start") else 0
+        lit = (v < 0, -AMBER_S <= v < 0, v >= 0)
+        for a_, b_, y_, c in zip(glow, lamp, lit, ("#f0222f", "#ffb020", "#35c763")):
+            a_.set_facecolor(c); a_.set_alpha(0.28 * op if y_ else 0)
+            b_.set_facecolor(c if y_ else "#3a3d44"); b_.set_alpha(op)
+        box.set_alpha(op)
+
     def draw(t):
+        signal(t / SPEED); t = max(t, 0)
         on = t >= win
         plus.set_text("+" if on else ""); gap(mmss(min(int(t), lose) - win) if on else "    ")
         for r, at, done, dots, head, clock, lost, rings in dyn:
@@ -341,7 +360,7 @@ def figure(lanes):
                 s_wh.set_sizes([K * w]); s_red.set_sizes([K * q + (K * w if q else 0)])
                 lab.set_text(f"{q:.0f} s" if q >= 5 and tt >= e[1] + e[2] + e[3] else "")   # once, when the wait ends
             clock(f"{int(tt) // 60:02d}:{int(tt) % 60:02d}"); lost(f"na światłach {mmss(red)}")
-    moving = [plus, *gap.arts] + [a_ for r, at, done, dots, head, clock, lost, rings in dyn
+    moving = [*light, plus, *gap.arts] + [a_ for r, at, done, dots, head, clock, lost, rings in dyn
               for a_ in [done, head, *rings, *clock.arts, *lost.arts, *(q for d_ in dots for q in (*d_[1], d_[2]))]]
     return fig, draw, sorted(moving, key=lambda a_: a_.get_zorder())
 
@@ -369,6 +388,7 @@ def main():
     a = argparse.ArgumentParser(); a.add_argument("--stills", action="store_true")
     a.add_argument("--hours", default="7-9", help="trips starting the section between these hours")
     a.add_argument("--look", choices=LOOKS, default="frame", help="map finish")
+    a.add_argument("--start", action="store_true", help="traffic light start (red, red + amber, green)")
     a.add_argument("--stats", action="store_true", help="print the figures only"); a = a.parse_args()
     lanes = load(tuple(map(int, a.hours.split("-"))))
     if a.stats:
@@ -376,7 +396,7 @@ def main():
     d = f"{int(C.DATE[6:])}.{int(C.DATE[4:6])}.{C.DATE[:4]}"
     lanes[0]["label"] = "średni przejazd\n" + d + ", " + "–".join(f"{h}:00" for h in a.hours.split("-"))
     for r in lanes:
-        r["look"] = a.look
+        r["look"], r["start"] = a.look, a.start
     with ProcessPoolExecutor(2) as ex:
         for r, m in zip(lanes, ex.map(city_map, lanes, (0, 1))):
             r["map"] = m
@@ -389,13 +409,14 @@ def main():
             draw(t); fig.canvas.draw(); ims.append(Image.fromarray(np.asarray(fig.canvas.buffer_rgba())).convert("RGB"))
         o = Image.new("RGB", (ims[0].width * 2, ims[0].height)); [o.paste(m, (n * m.width, 0)) for n, m in enumerate(ims)]
         o.save(out / f"wyscig_still_{C.DATE}_{a.look}.png"); return
-    ts = np.arange(0, end + HOLD_S * SPEED, SPEED / FPS)     # time runs on after the finish (rings); trams and clocks stop
+    t0 = -round((RED_S + AMBER_S) * FPS) * SPEED / FPS if a.start else 0
+    ts = np.arange(t0, end + HOLD_S * SPEED, SPEED / FPS)     # time runs on after the finish (rings); trams and clocks stop
     n = max(2, min(8, (os.cpu_count() or 4) // 2))       # ~0.3 GB each
     tmp = C.CACHE / "race_parts"; tmp.mkdir(exist_ok=True)
     with ProcessPoolExecutor(n) as ex:
         fs = list(ex.map(part, [(lanes, q, str(tmp / f"p{i}.mp4")) for i, q in enumerate(np.array_split(ts, n))]))
     lst = tmp / "list.txt"; lst.write_text("".join(f"file '{f}'\n" for f in fs).replace("\\", "/"), encoding="utf8")
-    fo = out / f"wyscig_{C.DATE}_{a.look}.mp4"
+    fo = out / f"wyscig_{C.DATE}_{a.look}{'_start' * a.start}.mp4"
     subprocess.run([FFMPEG, "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", str(lst), "-c", "copy",
                     "-movflags", "+faststart", str(fo)], check=True)
     print(fo, f"{len(ts) / FPS:.0f} s")

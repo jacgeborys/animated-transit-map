@@ -549,6 +549,7 @@ of the big junction before them.
 - Tracks follow the real GTFS shape (`track()`) on the real city map (`city_map()`), both rotated so the street runs roughly
   vertically, same scale. Texts minimal;
   counters in fixed digit cells (`slots()`), so they never jump. Not posted yet.
+- `--start` (28.12) = traffic light start, 1.2 s: red, red + amber, green = trams and clocks go; writes `..._start.mp4`.
 - Finish: two rings when a tram arrives; from the first arrival a live gap counter ("+5:44") next to the slower clock.
 - Shared font code: `social_style.py` (also used by `tram_lights_map.py`).
 - Layout is for phones: 4:5, map as tall as possible, no text below 10 pt except the source line.
