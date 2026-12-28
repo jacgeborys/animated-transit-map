@@ -25,7 +25,7 @@ MIN_TRIPS = 15             # shapes with fewer trips a day (depot runs) are not 
 NODE_M = 250               # branching points closer than this = one node
 GROUP_M = 130              # signal groups closer than this = one junction
 PART_M = 1700              # longer stretches are cut into equal parts of about this length
-HOT_M = 1000               # on a longer stretch every junction with a circle (>= CIRCLE_S) gets its own piece this long, centred on it
+SMOOTH_M = 300             # smooth profile: gaussian sigma along the track
 MIN_KM = 0.5               # a stretch shorter than this is divided by 0.5 km (one red light on 200 m is not a "chain")
 CIRCLE_S = 30              # circles: junctions with at least this average wait, s per tram ...
 CIRCLE_TRAMS = 200         # ... and at least this many trams a day
@@ -139,33 +139,6 @@ def prepare(near=True):
     nT, eT = cKDTree(nodes), cKDTree(E)
 
     # --- stretches: shapes cut at the nodes; both directions share a key
-    hot = J[(J.wait >= CIRCLE_S - 0.5) & (J.n >= CIRCLE_TRAMS)]
-
-    def cuts_of(xy, ln):
-        """Limits (0..1) of the parts of a stretch: equal parts of ~PART_M, or HOT_M around its worst junctions + the rest."""
-        iv_ = []
-        if ln > HOT_M * 1.3:
-            t = cKDTree(xy); d, k = t.query(hot[["x", "y"]].to_numpy(float))
-            for r, dd, p in zip(hot.itertuples(), d, k / (len(xy) - 1) * ln):
-                if dd < 80:
-                    a = min(max(p - HOT_M / 2, 0), ln - HOT_M); b = a + HOT_M
-                    a, b = (0 if a < 350 else a), (ln if ln - b < 350 else b); iv_.append([a, b])
-                    print(f"own piece: {r.name} {r.wait:.0f} s, {a:.0f}-{b:.0f} of {ln:.0f} m")
-        iv_.sort(); mg = []
-        for a, b in iv_:
-            if mg and a - mg[-1][1] < 350:
-                mg[-1][1] = max(b, mg[-1][1])
-            else:
-                mg.append([a, b])
-        out, at = [0.0], 0.0
-        for a, b in mg + [[ln, ln]]:
-            if a > at:
-                n_ = max(1, round((a - at) / PART_M)); out += [at + (a - at) * (i + 1) / n_ for i in range(n_)]
-            if b > a:
-                out.append(b)
-            at = b
-        return np.array(out) / ln
-
     S = {}
     for s, g in G.items():
         xy, m = g[["x", "y"]].to_numpy(), g.m.to_numpy()
@@ -188,14 +161,13 @@ def prepare(near=True):
             base = (min(k0, k1), max(k0, k1))
             var = next((q for q in S.setdefault(base, []) if np.hypot(*(q["mid"] - mid)) < 350 and abs(q["len"] - ln) < 500), None)
             if var is None:
-                q_ = xy[i0:i1 + 1]; fr = cuts_of(q_[::-1] if rev else q_, ln)
-                var = dict(mid=mid, len=ln, fr=fr, parts=len(fr) - 1, best=(0, None)); S[base].append(var)
+                var = dict(mid=mid, len=ln, parts=max(1, round(ln / PART_M)), best=(0, None)); S[base].append(var)
                 var["L"], var["T"], var["n"] = (np.zeros(var["parts"]) for _ in range(3))
             if n[s] > var["best"][0]:
                 var["best"] = (n[s], xy[i0:i1 + 1][::-1] if rev else xy[i0:i1 + 1])
             for q in range(var["parts"]):
-                z = var["parts"] - 1 - q if rev else q; u0, u1 = var["fr"][z], var["fr"][z + 1]
-                f0, f1 = (m[i0] + ln * (1 - u1), m[i0] + ln * (1 - u0)) if rev else (m[i0] + ln * u0, m[i0] + ln * u1)
+                f0, f1 = m[i0] + ln * q / var["parts"], m[i0] + ln * (q + 1) / var["parts"]
+                z = var["parts"] - 1 - q if rev else q
                 c0, c1 = max(f0, TERM), min(f1, m[-1] - TERM)
                 var["n"][z] += n[s]
                 if c1 > c0:
@@ -203,9 +175,24 @@ def prepare(near=True):
                     var["L"][z] += W[(W[:, 0] > c0) & (W[:, 0] <= c1), 1].sum()
     seg = []
     for v in (v for q in S.values() for v in q):
-        xy = v["best"][1]; cut = (v["fr"] * (len(xy) - 1)).round().astype(int)
+        xy = v["best"][1]; cut = np.linspace(0, len(xy) - 1, v["parts"] + 1).round().astype(int)
         for z in range(v["parts"]):
-            seg.append(dict(xy=xy[cut[z]:cut[z + 1] + 1], v=v["L"][z] / v["T"][z] if v["T"][z] > 0 else np.nan, n=v["n"][z], km=v["len"] * (v["fr"][z + 1] - v["fr"][z]) / 1000))
+            seg.append(dict(xy=xy[cut[z]:cut[z + 1] + 1], v=v["L"][z] / v["T"][z] if v["T"][z] > 0 else np.nan, n=v["n"][z], km=v["len"] / v["parts"] / 1000))
+
+    # --- smooth profile: seconds per km around every point (gaussian along the track), all trips of both directions.
+    # Not rescaled near the ends of a route: that doubled one red light there and painted short terminus branches dark
+    prof = {}
+    for s, g in G.items():
+        m = g.m.to_numpy(); W = np.array(loss.get(s, [(0, 0)]), float)
+        ker = np.exp(-0.5 * ((m[:, None] - W[None, :, 0]) / SMOOTH_M) ** 2) / (SMOOTH_M / 1000 * np.sqrt(2 * np.pi))      # per km
+        xy = g[["x", "y"]].to_numpy(); u = np.gradient(xy, axis=0); u /= np.maximum(np.hypot(*u.T), 1e-9)[:, None]
+        prof[s] = (cKDTree(xy), u, ker @ W[:, 1] / n[s])
+    for q in seg:
+        xy = q["xy"]; u = np.gradient(xy, axis=0); u /= np.maximum(np.hypot(*u.T), 1e-9)[:, None]; a, b = np.zeros(len(xy)), np.zeros(len(xy))
+        for s, (T, us, v) in prof.items():
+            d, k = T.query(xy); ok = (d < 25) & (np.abs((u * us[k]).sum(1)) > 0.8)        # same street, not a crossing one
+            a += ok * n[s] * v[k]; b += ok * n[s]
+        q["smooth"] = np.where(b > 0, a / np.maximum(b, 1), np.nan)
 
     # --- streets (for the text): seconds at lights per tram-km
     num, den = defaultdict(float), defaultdict(float)

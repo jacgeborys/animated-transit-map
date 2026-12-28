@@ -1,6 +1,6 @@
 """
 Pair of static maps, one message each: "skrzyzowania" = circles (average wait at the lights per passing tram), "trasy" =
-lines (seconds at the lights per tram and km). ALL waiting at lights = standing before them (GPS) + the
+lines (seconds at the lights per tram and km, smooth along the track, colour + width). ALL waiting at lights = standing before them (GPS) + the
 estimated wait for green at near-side platforms, as in tram_race.py. --gps = the first part only (files ..._gps.png; 44 % less).
     TA_DATE=20261209 py -3.11 tram_lights_pair.py [--gps]
         -> _output/tram/png/<date>/pary_<skrzyzowania|trasy>_white[_gps].png
@@ -23,17 +23,19 @@ from tram_lights_map import MAP_AX, VIEW, prepare
 
 K = 13                                    # circle area, pt^2 per second
 MIN_S, MIN_TRAMS, LABEL_S = 2, 100, {False: 20, True: 30}    # circles: shortest wait drawn, least trams a day, number inside from
-CLASSES, WIDTHS = [15, 30, 45, 60], [3.2, 4.0, 5.3, 6.7, 8.2]             # s/km limits; line width per class
+TOP, LW = 70, (2.8, 8.0)                   # line map: s/km where the colour scale ends; line width at 0 and at TOP
+FS = 8.5                                  # street names, pt
 # track = the line on the circle map; ramp = classes on the line map (calm -> worst)
 # bg = page, map = ground of the map, dots = circle colour from 2 s to LABEL_S and more
 S = dict(bg="#faf8f5", map="#e8e5de", water="#b9d0df", green="#d3dfc8", road="#ffffff", ink="#15171c", ink2="#55585e", rule="#8d8b85",
          track="#2b3740", edge="#ffffff", dots=["#f4a698", "#e8574f", "#cf0a1c"], ring="#ffffff",
-         ramp=["#bccad0", "#93aab6", "#f96f24", "#dc1040", "#560a38"])      # strictly light -> dark; warm only from 30 s/km
+         ramp=["#3cc3d9", "#a3a4dc", "#f2608c", "#dc1040", "#560a38"])      # strictly light -> dark: cyan, lilac, pink, crimson, plum
 
 
 # street names run along the track: point on it, side of the line (dx, dy)
-NAMES = [("Grójecka", 634631, 483843, (-1, 1)), ("Marszałkowska", 637850, 485470, (1, 1)), ("Sobieskiego", 639812, 482555, (1, 1)),
-         ("Targowa", 639400, 489080, (-1, -1)), ("Marymoncka", 633218, 493043, (1, 1)), ("Grochowska", 643423, 488333, (1, 1))]
+NAMES = [("Grójecka", 634631, 483843, (-1, 1)), ("Marszałkowska", 637824, 485810, (1, 1)), ("Sobieskiego", 639812, 482555, (1, 1)),
+         ("Targowa", 639400, 489080, (-1, -1)), ("Marymoncka", 633218, 493043, (1, 1)), ("Grochowska", 643423, 488333, (1, 1)),
+         ("Al. Jerozolimskie", 638610, 487259, (-1, 1)), ("Al. Solidarności", 637562, 488690, (1, -1))]
 
 
 def street_names(ax, off, ptm, halo):
@@ -42,19 +44,19 @@ def street_names(ax, off, ptm, halo):
     ns = pd.read_parquet(C.CACHE / f"net_samples_{C.DATE}.parquet", columns=["shape_id", "m", "x", "y"]).sort_values(["shape_id", "m"])
     out = []
     for nm, x, y, side in NAMES:
-        half = len(nm) * 3.3 * ptm                                       # half of the text length, m
+        half = len(nm) * 0.275 * FS * ptm                                       # half of the text length, m
         d = np.hypot(ns.x - x, ns.y - y); near = ns.loc[d.groupby(ns.shape_id).idxmin()]; near = near[d[near.index] < d.min() + 30]
-        ps = [ns.loc[(ns.shape_id == q.shape_id) & (ns.m - q.m).abs().le(half), ["x", "y"]].to_numpy() for q in near.itertuples()]
+        ps = [ns.loc[(ns.shape_id == q.shape_id) & (ns.m - q.m).abs().le(max(half, 250)), ["x", "y"]].to_numpy() for q in near.itertuples()]
         p = max(ps, key=lambda v: np.hypot(*(v[-1] - v[0]))); u = p[-1] - p[0]; u = u / np.hypot(*u); nrm = np.array([-u[1], u[0]])
         nrm = nrm if nrm @ side > 0 else -nrm; a = (np.degrees(np.arctan2(u[1], u[0])) + 90) % 180 - 90
         c = p.mean(0) + nrm * (off * ptm + max(((p - p.mean(0)) @ nrm).max(), 0))
-        out.append(ax.text(*c, nm, rotation=a, rotation_mode="anchor", ha="center", va="center", fontsize=12, fontweight=600, color=S["ink"],
+        out.append(ax.text(*c, nm, rotation=a, rotation_mode="anchor", ha="center", va="center", fontsize=FS, fontweight=600, color=S["ink"],
                            path_effects=halo, zorder=9))
     return out
 
 
 def render(seg, J, near):
-    nc = len(S["ramp"])
+    heat = LinearSegmentedColormap.from_list("heat", S["ramp"])
     HEAD = bahnschrift(); plt.rcParams["font.family"] = HEAD; out = []
     fig = plt.figure(figsize=(8, 10), dpi=200, facecolor=S["bg"]); ax = fig.add_axes(MAP_AX); ax.axis("off"); ax.set_aspect("equal")
     cx, cy, h = VIEW; w = h * (MAP_AX[2] * 8) / (MAP_AX[3] * 10); bd = (cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2)
@@ -70,7 +72,7 @@ def render(seg, J, near):
     dot = lambda v: ramp((v - MIN_S) / (LABEL_S[near] - MIN_S))       # full colour exactly where the numbers start
     for y in (MAP_AX[1], MAP_AX[1] + MAP_AX[3]):
         fig.add_artist(plt.Line2D([0, 1], [y, y], color=S["rule"], lw=1.1, zorder=11))
-    halo = [pe.withStroke(linewidth=3, foreground=S["map"])]
+    halo = [pe.withStroke(linewidth=2.2, foreground=S["map"])]
     fig.text(0.95, 0.975, f"{int(C.DATE[6:])}.{int(C.DATE[4:6])}.{C.DATE[:4]}, cały dzień", fontsize=11, color=S["ink2"], ha="right", va="top")
     fig.text(0.05, 0.025, "Dane: GPS ZTM, OpenStreetMap; " + ("czas na światłach częściowo szacowany" if near else "postój przed sygnalizacją"), fontsize=9, color=S["ink2"], va="center")
     lx = fig.add_axes([0, 0, 1, 1], zorder=10); lx.axis("off"); lx.set_xlim(0, 1); lx.set_ylim(0, 1)
@@ -85,7 +87,7 @@ def render(seg, J, near):
             if a not in base:
                 a.remove()
     # 1. intersections
-    street_names(ax, 22, w / 576, halo)               # further out: clear of the circles
+    street_names(ax, 17, w / 576, halo)               # further out: clear of the circles
     lines(S["edge"], 5.0, 4); lines(S["track"], 3.4, 5)
     for r in J[(J.wait >= MIN_S) & (J.n >= MIN_TRAMS)].sort_values("wait").itertuples():          # biggest on top: numbers stay readable
         if bd[0] < r.x < bd[2] and bd[1] < r.y < bd[3]:
@@ -99,15 +101,18 @@ def render(seg, J, near):
         lx.text(x + 0.012 + np.sqrt(K * v) / 2 / 576, 0.910, str(v), fontsize=11, color=S["ink2"], va="center")
     save("skrzyzowania", "Czas na światłach\nna skrzyżowaniach")
     # 2. routes
-    street_names(ax, 14, w / 576, halo)
-    seg = sorted(seg, key=lambda q: np.nan_to_num(q["v"])); L[:] = [q["xy"] for q in seg]
-    cl = np.digitize([np.nan_to_num(q["v"]) for q in seg], CLASSES)
-    lines(S["edge"], [WIDTHS[q] + 1.6 for q in cl], 4); lines([S["ramp"][q] for q in cl], [WIDTHS[q] for q in cl], 5)
-    lx.text(0.60, 0.940, "sekundy postoju na 1 km trasy", fontsize=10.5, color=S["ink2"], va="center")
-    for i, c in enumerate(S["ramp"]):
-        lx.add_patch(plt.Rectangle((0.60 + i * 0.35 / nc, 0.914), 0.35 / nc, 0.012, color=c, lw=0))
-        if i:
-            lx.text(0.60 + i * 0.35 / nc, 0.903, str(CLASSES[i - 1]), fontsize=10.5, color=S["ink2"], ha="center", va="center")
+    street_names(ax, 11, w / 576, halo)
+    P2 = np.concatenate([np.stack([q["xy"][:-1], q["xy"][1:]], 1) for q in seg])           # one little piece per 10 m of track
+    v = np.concatenate([(q["smooth"][:-1] + q["smooth"][1:]) / 2 for q in seg]); f = np.clip(np.nan_to_num(v) / TOP, 0, 1)
+    o = np.argsort(f); P2, f = P2[o], f[o]; lw = LW[0] + (LW[1] - LW[0]) * f
+    ax.add_collection(LineCollection(P2, colors=S["edge"], linewidths=lw + 1.6, capstyle="round", zorder=4))
+    ax.add_collection(LineCollection(P2, colors=heat(f), linewidths=lw, capstyle="round", zorder=5))
+    lx.text(0.60, 0.944, "sekundy postoju na 1 km trasy", fontsize=10.5, color=S["ink2"], va="center")
+    x = np.linspace(0.605, 0.945, 300); t = np.linspace(0, 1, 300)
+    lx.add_collection(LineCollection(np.stack([np.c_[x[:-2], x[:-2] * 0 + 0.922], np.c_[x[2:], x[2:] * 0 + 0.922]], 1), colors=heat(t[1:-1]),
+                                     linewidths=(LW[0] + (LW[1] - LW[0]) * t[1:-1]) * 1.25, capstyle="butt"))
+    for k in (0, 20, 40, TOP):
+        lx.text(0.605 + 0.34 * k / TOP, 0.905, f"{k}+" if k == TOP else str(k), fontsize=10.5, color=S["ink2"], ha="center", va="center")
     save("trasy", "Czas na światłach\nna 1 km trasy")
     return out
 
@@ -117,7 +122,6 @@ def main():
     seg, J, _, _ = prepare(near=a.near)
     print("s/km p50/75/90/95:", np.nanpercentile([q["v"] for q in seg], [50, 75, 90, 95]).round())
     print(J[J.n >= MIN_TRAMS].sort_values("wait", ascending=False).head(12)[["name", "n", "wait"]].round(0).to_string())
-    print("classes:", np.bincount(np.digitize([np.nan_to_num(q["v"]) for q in seg], CLASSES)))
     print(*render(seg, J, a.near), sep="\n")
 
 
