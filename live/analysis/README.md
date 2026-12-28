@@ -587,7 +587,7 @@ per map: circles = average wait per tram at each junction, lines = seconds per k
   scale ends at 70 s/km (`TOP`).
 - Sobieskiego: 18-20 s/km on the raced part (Grójecka 69). South of it the dark spot = Al. Wilanowska x Al. Rzeczypospolitej (52 s, stop
   Sobieskiego), almost all of it the ESTIMATED platform wait southbound (~80 s per tram) -> check on site before quoting it.
-- Street names bend along the smoothed track, letter by letter (`street_names()`, `BEND_M`, points in `NAMES`, size `FS`), further out on the circle map.
+- Street names bend along the smoothed track, letter by letter (`street_names()`, `BEND_M`, points in `NAMES`, size `FS`); on the circle map each name moves out only as far as it must to clear the circles.
 - Whole day here vs 7-9 h towards the centre in the race, so numbers differ (Dickensa 31 vs 51 s).
 
 **What works for trams (24.12, `tram_fast_maps.py`):** `TA_DATE=20261209 py -3.11 tram_fast_maps.py [--maps zielone,tempo] [--stats]`

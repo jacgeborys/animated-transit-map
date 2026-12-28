@@ -37,16 +37,17 @@ S = dict(bg="#faf8f5", map="#e8e5de", water="#b9d0df", green="#d3dfc8", road="#f
 
 # street names run along the track: point on it, side of the line (dx, dy)
 NAMES = [("Grójecka", 634631, 483843, (-1, 1)), ("Marszałkowska", 637824, 485810, (1, 1)), ("Sobieskiego", 639812, 482555, (1, 1)),
-         ("Targowa", 639400, 489080, (-1, -1)), ("Marymoncka", 633218, 493043, (1, 1)), ("Grochowska", 643423, 488333, (1, 1)),
-         ("Al. Jerozolimskie", 638610, 487259, (-1, 1)), ("Al. Solidarności", 637562, 488690, (1, -1)),
-         ("Wołoska", 636780, 482750, (-1, 0)), ("Jagiellońska", 637600, 491280, (1, 1)), ("Połczyńska", 631286, 485723, (1, -1)),
-         ("Powstańców Śląskich", 630640, 487400, (1, 0)), ("Broniewskiego", 633800, 490825, (1, 1)), ("Obozowa", 633090, 488582, (0, 1)),
-         ("Puławska", 638340, 482600, (1, 0))]
+         ("Targowa", 639480, 489010, (-1, -1)), ("Marymoncka", 633218, 493043, (1, 1)), ("Grochowska", 643423, 488333, (1, 1)),
+         ("Al. Jerozolimskie", 638610, 487259, (-1, 1)), ("Al. Solidarności", 637770, 488780, (1, -1)),
+         ("Wołoska", 636780, 482750, (-1, 0)), ("Jagiellońska", 637350, 491780, (1, 1)), ("Połczyńska", 631620, 485865, (1, -1)),
+         ("Powstańców Śląskich", 630720, 486950, (1, 0)), ("Broniewskiego", 633800, 490825, (-1, -1)), ("Obozowa", 633090, 488582, (0, 1)),
+         ("Puławska", 638340, 482600, (1, 0)), ("Okopowa", 634943, 488446, (-1, 0))]
 
 
-def street_names(ax, off, ptm, halo):
+def street_names(ax, off, ptm, halo, dots=None):
     """Names bent along the tracks, off points beside the line: letter by letter on the smoothed track (BEND_M: only the rough
-    curve, no wobble), on the straightest route through the point (others may turn off)."""
+    curve, no wobble), on the straightest route through the point (others may turn off).
+    dots = circles (x, y, radius in m): a name moves out from off only as far as it needs to clear them."""
     from scipy.ndimage import gaussian_filter1d
     ns = pd.read_parquet(C.CACHE / f"net_samples_{C.DATE}.parquet", columns=["shape_id", "m", "x", "y"]).sort_values(["shape_id", "m"])
     kw = dict(fontsize=FS, fontweight=600, color=S["ink"], ha="center", va="baseline", rotation_mode="anchor")
@@ -64,8 +65,15 @@ def street_names(ax, off, ptm, halo):
         nrm = np.c_[-u[:, 1], u[:, 0]]; sg = 1 if nrm[len(c) // 2] @ side > 0 else -1; k0 = np.hypot(*(c - [x, y]).T).argmin()
         r = np.r_[0, np.cumsum(np.hypot(*np.diff(c, axis=0).T))]; mid = abs(r - r[k0]) < half
         push = max((((p - c) * nrm).sum(1) * sg)[mid].max(), 0)          # where the real track bulges towards the text
-        c = c + sg * nrm * (off * ptm + push); r = np.r_[0, np.cumsum(np.hypot(*np.diff(c, axis=0).T))]
-        at = r[k0] - half + (ends[:-1] + ends[1:]) / 2 * ptm
+        base = c
+        for o in np.arange(off, off + 14, 0.5):
+            c = base + sg * nrm * (o * ptm + push); r = np.r_[0, np.cumsum(np.hypot(*np.diff(c, axis=0).T))]
+            at = r[k0] - half + (ends[:-1] + ends[1:]) / 2 * ptm
+            if dots is None:
+                break
+            q = np.c_[np.interp(at, r, c[:, 0]), np.interp(at, r, c[:, 1])]
+            if (np.hypot(q[:, None, 0] - dots[None, :, 0], q[:, None, 1] - dots[None, :, 1]) - dots[None, :, 2]).min() > (0.5 * FS + 1) * ptm:
+                break
         assert at[0] > 0 and at[-1] < r[-1], nm
         for fx, z in ((halo, 8.8), ([], 9)):                             # all halos first, or they would cut the next letter
             for ch, a in zip(nm, at):
@@ -106,7 +114,8 @@ def render(seg, J, near):
             if a not in base:
                 a.remove()
     # 1. intersections
-    street_names(ax, 17, w / 576, halo)               # further out: clear of the circles
+    q = J[(J.wait >= MIN_S) & (J.n >= MIN_TRAMS)]
+    street_names(ax, 9, w / 576, halo, np.c_[q.x, q.y, np.sqrt(K * q.wait) / 2 * w / 576].astype(float))
     lines(S["edge"], 5.0, 4); lines(S["track"], 3.4, 5)
     for r in J[(J.wait >= MIN_S) & (J.n >= MIN_TRAMS)].sort_values("wait").itertuples():          # biggest on top: numbers stay readable
         if bd[0] < r.x < bd[2] and bd[1] < r.y < bd[3]:
