@@ -595,6 +595,8 @@ per map: circles = average wait per tram at each junction, lines = seconds per k
   signal, e.g. at stop Stare Miasto. `signals.is_light()` filters them in `prepare()`, the pair and the race; a junction needs a light
   on the track within 80 m (`LIT_M`). 107 of 472 junctions left out, 14 tram-h (2 %).
   Lights that exist but are missing in OSM go to `signals.MISSING_IN_OSM` (Nocznickiego x Wolczynska, confirmed by the user).
+  The other big ones left out were checked by the user (29.12) and are right: Pl. Zbawiciela, Pl. Politechniki, Rakowiecka, Marynarska,
+  Starzynskiego x Most Gdanski, Annopol, Targowa x 11 Listopada have no tram lights; trams have priority, slow down, sometimes let a car pass.
   Race: 1 s less at lights per street, times unchanged. NOT filtered yet: `movements_<date>.csv` itself and the older analyses / maps.
 - Whole day here vs 7-9 h towards the centre in the race, so numbers differ (Dickensa 31 vs 51 s).
 
