@@ -23,12 +23,13 @@ from tram_lights_map import MAP_AX, STREETS, VIEW, prepare
 
 K = 13                                    # circle area, pt^2 per second
 MIN_S, MIN_TRAMS, LABEL_S = 2, 100, {False: 20, True: 30}    # circles: shortest wait drawn, least trams a day, number inside from
-CLASSES, WIDTHS = {False: [15, 30, 45], True: [20, 40, 60]}, [3.2, 4.6, 6.2, 8.0]     # s/km; False = --gps
+CLASSES = {5: [15, 30, 45, 60], 4: [20, 40, 60]}                          # s/km limits by number of colours in the ramp
+WIDTHS = {5: [3.2, 4.0, 5.3, 6.7, 8.2], 4: [3.2, 4.6, 6.2, 8.0]}
 # track = the line on the circle map; ramp = classes on the line map (calm -> worst)
 # bg = page, map = ground of the map, bld = buildings (None: left out), dots = circle colour from 2 s to LABEL_S and more
 WHITE = dict(bg="#faf8f5", map="#e8e5de", water="#b9d0df", green="#d3dfc8", road="#ffffff", ink="#15171c", ink2="#55585e", rule="#8d8b85",
              track="#2b3740", edge="#ffffff", dots=["#f4a698", "#e8574f", "#cf0a1c"], ring="#ffffff",
-             ramp=["#71838d", "#f59a23", "#dc1f26", "#520614"])
+             ramp=["#b3c0c6", "#efad4e", "#e5692a", "#c8141f", "#520614"])      # strictly light -> dark
 THEMES = {
     "white": WHITE,
     "white_bud": {**WHITE, "bld": "#dcd8cf"},
@@ -42,8 +43,8 @@ THEMES = {
 
 
 def render(args):
-    name, seg, J, near = args; cls = CLASSES[near]
-    S = THEMES[name]; HEAD = bahnschrift(); plt.rcParams["font.family"] = HEAD; out = []
+    name, seg, J, near = args; S = THEMES[name]; nc = len(S["ramp"]); cls, wd = CLASSES[nc], WIDTHS[nc]
+    HEAD = bahnschrift(); plt.rcParams["font.family"] = HEAD; out = []
     fig = plt.figure(figsize=(8, 10), dpi=200, facecolor=S["bg"]); ax = fig.add_axes(MAP_AX); ax.axis("off"); ax.set_aspect("equal")
     cx, cy, h = VIEW; w = h * (MAP_AX[2] * 8) / (MAP_AX[3] * 10); bd = (cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2)
     ax.set_xlim(bd[0], bd[2]); ax.set_ylim(bd[1], bd[3])
@@ -93,12 +94,12 @@ def render(args):
     # 2. routes
     seg = sorted(seg, key=lambda q: np.nan_to_num(q["v"])); L[:] = [q["xy"] for q in seg]
     cl = np.digitize([np.nan_to_num(q["v"]) for q in seg], cls)
-    lines(S["edge"], [WIDTHS[q] + 1.6 for q in cl], 4); lines([S["ramp"][q] for q in cl], [WIDTHS[q] for q in cl], 5)
+    lines(S["edge"], [wd[q] + 1.6 for q in cl], 4); lines([S["ramp"][q] for q in cl], [wd[q] for q in cl], 5)
     lx.text(0.60, 0.940, "sekundy postoju na 1 km trasy", fontsize=10.5, color=S["ink2"], va="center")
     for i, c in enumerate(S["ramp"]):
-        lx.add_patch(plt.Rectangle((0.60 + i * 0.0875, 0.914), 0.0875, 0.012, color=c, lw=0))
+        lx.add_patch(plt.Rectangle((0.60 + i * 0.35 / nc, 0.914), 0.35 / nc, 0.012, color=c, lw=0))
         if i:
-            lx.text(0.60 + i * 0.0875, 0.903, str(cls[i - 1]), fontsize=10.5, color=S["ink2"], ha="center", va="center")
+            lx.text(0.60 + i * 0.35 / nc, 0.903, str(cls[i - 1]), fontsize=10.5, color=S["ink2"], ha="center", va="center")
     save("trasy", "Czas na światłach\nna 1 km trasy")
     return out
 
@@ -108,7 +109,7 @@ def main():
     seg, J, _, _ = prepare(near=a.near)
     print("s/km p50/75/90/95:", np.nanpercentile([q["v"] for q in seg], [50, 75, 90, 95]).round())
     print(J[J.n >= MIN_TRAMS].sort_values("wait", ascending=False).head(12)[["name", "n", "wait"]].round(0).to_string())
-    print("classes:", np.bincount(np.digitize([np.nan_to_num(q["v"]) for q in seg], CLASSES[a.near])))
+    print("classes:", np.bincount(np.digitize([np.nan_to_num(q["v"]) for q in seg], CLASSES[5])))
     th = a.themes.split(",")
     with ProcessPoolExecutor(min(3, len(th))) as ex:
         for f in ex.map(render, [(t, seg, J, a.near) for t in th]):
