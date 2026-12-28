@@ -23,10 +23,10 @@ LANES = [("Grójecka", "0:23", "Pl. Zawiszy"), ("Sobieskiego", "0:161", "Spacero
 CREEP_KMH, CREEP_MS = 10, 15 / 3.6        # platform interval slower than this contains a stop; rolling speed in it
 SPEED, FPS, HOLD_S = 30, 30, 4            # 30 s of real time per second of video
 BG, INK, INK2, RED, TRACK = "#cfcdc7", "#15171c", "#4c4f55", "#b3121d", "#f7f5f0"
-K = 12                                    # clot area, pt^2 per second
-Y0, Y1 = 0.215, 0.765                     # start / finish of the tracks (figure)
+K = 13                                    # clot area, pt^2 per second
+Y0, Y1 = 0.150, 0.800                     # start / finish of the tracks (figure)
 XL = (0.27, 0.73)
-MAP_Y = (0.18, 0.80)                       # city map under each track (figure), rotated so that the street runs vertically
+MAP_Y = (0.115, 0.838)                      # city map under each track (figure), rotated so that the street runs vertically
 GAP = 0.006                               # half of the gap between the two maps
 LOOKS = ("frame", "shade", "outline", "plain")   # flat map + frame / soft shadows / thin contours / flat, no frame
 
@@ -279,8 +279,8 @@ def figure(lanes):
     fig = plt.figure(figsize=(8, 10), dpi=135, facecolor=BG)
     ax = fig.add_axes([0, 0, 1, 1]); ax.axis("off"); ax.set_xlim(0, 1); ax.set_ylim(0, 1)
     T = lambda x, y, s, **k: ax.text(x, y, s, **{**dict(color=INK, va="center", zorder=9), **k})
-    T(0.05, 0.976, "Wyścig tramwajów:\n3,5 km w stronę centrum", fontsize=23, fontweight=800, family=HEAD, va="top", linespacing=1.05)
-    T(0.95, 0.971, lanes[0]["label"], fontsize=9.5, color=INK2, ha="right", va="top")
+    T(0.05, 0.980, "Wyścig tramwajów:\n3,5 km w stronę centrum", fontsize=26, fontweight=800, family=HEAD, va="top", linespacing=1.05)
+    T(0.95, 0.975, lanes[0]["label"], fontsize=11, color=INK2, ha="right", va="top")
     halo = dict(path_effects=[matplotlib.patheffects.withStroke(linewidth=2.8, foreground="#d6d4ce")])
     for i, r in enumerate(lanes):
         im, ext = r["map"]
@@ -300,7 +300,7 @@ def figure(lanes):
     dyn = []
     for i, (r, x) in enumerate(zip(lanes, XL)):
         s = -1 if i == 0 else 1; ha = "right" if i == 0 else "left"
-        T((0.05, 0.95)[i], 0.827, r["street"], fontsize=20, fontweight=800, family=HEAD, ha="left" if i == 0 else "right")
+        T((0.05, 0.95)[i], 0.862, r["street"], fontsize=22, fontweight=800, family=HEAD, ha="left" if i == 0 else "right")
         at = track(r, x)
         if r["look"] in ("frame", "shade"):   # soft shadow under the track
             for lw, al in ((17, 0.05), (14, 0.06), (11.5, 0.08)):
@@ -311,7 +311,7 @@ def figure(lanes):
         for n, m in r["stops"]:
             qx, qy = at(m)
             ax.plot([qx + s * 0.010, qx + s * 0.022], [qy] * 2, color=INK2, lw=1, zorder=3)
-            T(qx + s * 0.034, qy, n.replace(" 1920 r.", ""), fontsize=8.3, fontweight=600, ha=ha, **halo)
+            T(qx + s * 0.034, qy, n.replace(" 1920 r.", ""), fontsize=10, fontweight=600, ha=ha, **halo)
         done, = ax.plot([], [], color="#2b8d96", lw=5, solid_capstyle="round", solid_joinstyle="round", zorder=3)
         ev = sorted(r["ev"], key=lambda e: e[1])
         dots = []
@@ -319,20 +319,20 @@ def figure(lanes):
             qx, qy = at(e[0])
             sc = [ax.scatter([qx], [qy], s=0, c=c, linewidths=lw, edgecolors="#ffffff", zorder=z)
                   for c, lw, z in ((RED, 0.7, 5), ("#ffffff", 0, 6))]
-            dots.append((e, sc, T(qx - s * 0.045, qy, "", fontsize=9.5, fontweight=800, color=RED,
+            dots.append((e, sc, T(qx - s * 0.045, qy, "", fontsize=11.5, fontweight=800, color=RED,
                                   ha="left" if i == 0 else "right", **halo)))
         head, = ax.plot([x], [Y0], marker="s", ms=13, color=INK, mec="#ffffff", mew=1.4, zorder=8)
-        clock = slots(fig, ax, "00:00", 0.05 if i == 0 else 0.95, 0.132, i == 1,
-                      dict(fontsize=32, fontweight=800, family=HEAD, color=INK, va="center", zorder=9))
-        kw = dict(fontsize=11.5, fontweight=700, color=RED, va="center", zorder=9)
-        lost = slots(fig, ax, "na światłach 0:00", 0.05 if i == 0 else 0.95, 0.092, i == 1, kw)
+        clock = slots(fig, ax, "00:00", 0.05 if i == 0 else 0.95, 0.080, i == 1,
+                      dict(fontsize=34, fontweight=800, family=HEAD, color=INK, va="center", zorder=9))
+        kw = dict(fontsize=14, fontweight=700, color=RED, va="center", zorder=9)
+        lost = slots(fig, ax, "na światłach 0:00", 0.215 if i == 0 else 0.785, 0.0705, i == 1, kw)   # beside the clock, same baseline
         dyn.append((r, at, done, dots, head, clock, lost))
     for xa, xb, xt in ((XL[0] + 0.02, 0.5 - GAP, 0.44), (0.5 + GAP, XL[1] - 0.02, 0.56)):
         ax.plot([xa, xb], [Y0, Y0], color=INK, lw=0.8, ls=(0, (3, 3)), zorder=1)
-        T(xt, Y0 + 0.011, "start", fontsize=8.5, fontweight=700, ha="center", **halo)
-    for x, c, t in ((0.06, RED, "na światłach"), (0.20, "#ffffff", "na przystanku")):
-        ax.scatter([x], [0.042], s=55, c=c, edgecolors="#ffffff", linewidths=0.7, zorder=9); T(x + 0.014, 0.042, t, fontsize=8.5, color=INK2)
-    T(0.95, 0.042, "Dane: GPS ZTM, OpenStreetMap; czas na światłach częściowo szacowany", fontsize=7, color=INK2, ha="right")
+        T(xt, Y0 + 0.011, "start", fontsize=10, fontweight=700, ha="center", **halo)
+    for x, c, t in ((0.06, RED, "na światłach"), (0.205, "#ffffff", "na przystanku")):
+        ax.scatter([x], [0.026], s=65, c=c, edgecolors="#ffffff", linewidths=0.7, zorder=9); T(x + 0.014, 0.026, t, fontsize=10.5, color=INK2)
+    T(0.95, 0.026, "Dane: GPS ZTM, OpenStreetMap; czas na światłach częściowo szacowany", fontsize=8, color=INK2, ha="right")
 
     def draw(t):
         for r, at, done, dots, head, clock, lost in dyn:

@@ -549,6 +549,7 @@ of the big junction before them.
 - Tracks follow the real GTFS shape (`track()`) on the real city map (`city_map()`), both rotated so the street runs roughly
   vertically, same scale. Texts minimal;
   counters in fixed digit cells (`slots()`), so they never jump. Not posted yet.
+- Layout is for phones: 4:5, map as tall as possible, no text below 10 pt except the source line.
 - **Look (28.12):** `--look frame` (default) = flat map to the page edges, thin frame lines, soft shadow
   under the track only; `shade` (too busy, kept for later) = soft building / track shadows + darker inner band on parks and water; `outline` =
   thin contours; both framed too; `plain` = the old flat map. Font: Bahnschrift (DIN, road signs) instead of Montserrat + Inter.
