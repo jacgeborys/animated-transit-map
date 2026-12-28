@@ -1,7 +1,7 @@
 """
 Static map "where trams stand at traffic lights": every stretch between tram junctions in ONE colour (seconds at lights per
 tram and km, both directions together) + circles at the worst junctions (average wait per passing tram, number inside).
-    TA_DATE=20261209 py -3.11 tram_lights_map.py [--pal cream,teal] [--stats]
+    TA_DATE=20261209 py -3.11 tram_lights_map.py [--pal ember,focus,cream,teal] [--stats]
         -> _output/tram/png/<date>/swiatla_odcinki_<palette>.png
 Same stand-still rules as tram_race.py: a wait counts as lights only with a signal <= 150 m ahead; first / last 400 m of
 every trip (loops, layover) are left out; near-side platform wait = estimate from nearside_runs.
@@ -18,6 +18,7 @@ from matplotlib.collections import LineCollection
 import ta_config as C
 import bus_anim as BA
 import pngs as P
+from social_style import bahnschrift
 
 TERM = 400                 # m at both ends of a trip left out
 MIN_TRIPS = 15             # shapes with fewer trips a day (depot runs) are not used
@@ -25,16 +26,20 @@ NODE_M = 250               # branching points closer than this = one node
 GROUP_M = 130              # signal groups closer than this = one junction
 PART_M = 1700              # longer stretches are cut into equal parts of about this length
 MIN_KM = 0.5               # a stretch shorter than this is divided by 0.5 km (one red light on 200 m is not a "chain")
-CIRCLE_S = 25              # circles: junctions with at least this average wait, s per tram ...
+CIRCLE_S = 30              # circles: junctions with at least this average wait, s per tram ...
 CIRCLE_TRAMS = 200         # ... and at least this many trams a day
-K = 8.5                    # circle size, pt^2 per second
+K = 12                     # circle size, pt^2 per second
 CLASSES = [15, 30, 45, 60] # s/km class limits
 VIEW = (637300, 486700, 16400)                      # centre x, y, height in m
 MAP_AX = [0, 0.05, 1, 0.835]
 BG, INK, INK2 = "#cfcdc7", "#15171c", "#4c4f55"
-PALS = {"cream": ["#fbf6ec", "#f7dccf", "#e88f7c", "#c22b30", "#6d0913"],
+# light -> dark in every palette (colour-blind safe), except teal; focus = calm stretches step back, only the bad ones coloured
+PALS = {"ember": ["#ffe9a8", "#fdbf57", "#f07f2e", "#cf2027", "#4f0712"],
+        "focus": ["#f7f5f0", "#f7f5f0", "#f79a3e", "#d3222a", "#4f0712"],
+        "cream": ["#fbf6ec", "#f7dccf", "#e88f7c", "#c22b30", "#6d0913"],
         "teal": ["#1f8a94", "#93c7c4", "#f0c4b2", "#d2453f", "#7a0a16"]}
-CIRCLE = "#8e0d18"
+WIDTHS = [3.4, 4.0, 5.2, 6.6, 7.6]         # pt per class: worse = thicker
+CIRCLE = "#b3121d"
 STREETS = [("Grójecka", 634900, 484350, (-14, 6), "right"), ("Marszałkowska", 637650, 485900, (13, 6), "left"),
            ("Sobieskiego", 639700, 482850, (13, 2), "left"), ("Targowa", 639500, 488570, (0, 0), "right"),
            ("Marymoncka", 633450, 492700, (13, 2), "left"), ("Grochowska", 643500, 488370, (0, 13), "center")]
@@ -187,7 +192,7 @@ def prepare():
 
 
 def draw(seg, J, pals):
-    from PIL import Image
+    HEAD = bahnschrift(); plt.rcParams["font.family"] = HEAD
     fig = plt.figure(figsize=(8, 10), dpi=200, facecolor=BG); ax = fig.add_axes(MAP_AX); ax.axis("off"); ax.set_aspect("equal")
     cx, cy, h = VIEW; w = h * (MAP_AX[2] * 8) / (MAP_AX[3] * 10); bd = (cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2)
     ax.set_xlim(bd[0], bd[2]); ax.set_ylim(bd[1], bd[3]); ptm = w / 576                       # metres per point
@@ -198,8 +203,8 @@ def draw(seg, J, pals):
         im = np.asarray(a.get_array()).copy(); im[:, :, :3] = matplotlib.colors.to_rgb(BA._SPOT["green" if key == "parks" else "bld"]); a.set_data(im)
     seg = sorted((q for q in seg if np.isfinite(q["v"])), key=lambda q: q["v"]); cl = np.digitize([q["v"] for q in seg], CLASSES)
     L = [q["xy"] for q in seg]
-    ax.add_collection(LineCollection(L, colors="#8b8880", linewidths=5.6, capstyle="round", joinstyle="round", zorder=4))
-    main = ax.add_collection(LineCollection(L, linewidths=4.6, capstyle="round", joinstyle="round", zorder=5))
+    ax.add_collection(LineCollection(L, colors="#77746c", linewidths=[WIDTHS[q] + 1.2 for q in cl], capstyle="round", joinstyle="round", zorder=4))
+    main = ax.add_collection(LineCollection(L, linewidths=[WIDTHS[q] for q in cl], capstyle="round", joinstyle="round", zorder=5))
     # circles: biggest first; one that would touch a bigger one is left out (its stretch colour still shows it)
     kept = []
     for j, r in J[(J.wait >= CIRCLE_S) & (J.n >= CIRCLE_TRAMS)].sort_values("wait", ascending=False).iterrows():
@@ -208,35 +213,40 @@ def draw(seg, J, pals):
             kept.append((r, rad))
     for r, _ in kept:
         ax.scatter([r.x], [r.y], s=K * r.wait, c=CIRCLE, edgecolors="#ffffff", linewidths=1, zorder=7)
-        ax.text(r.x, r.y, f"{r.wait:.0f}", color="#ffffff", fontsize=min(9, 4 + r.wait / 11), fontweight=800, ha="center", va="center_baseline", zorder=8)
+        ax.text(r.x, r.y, f"{r.wait:.0f}", color="#ffffff", fontsize=min(12, 6 + r.wait / 9), fontweight=800, ha="center", va="center_baseline", zorder=8)
     print(f"circles {len(kept)}: " + ", ".join(f"{r['name']} {r.wait:.0f}" for r, _ in kept))
+    for y in (MAP_AX[1], MAP_AX[1] + MAP_AX[3]):              # frame lines, as in the race
+        fig.add_artist(plt.Line2D([0, 1], [y, y], color="#5d5c58", lw=1.1, zorder=11))
     halo = [pe.withStroke(linewidth=3, foreground="#dcdad4")]
     for name, x, y, off, ha in STREETS:
-        ax.annotate(name, (x, y), xytext=off, textcoords="offset points", ha=ha, va="center", fontsize=10, fontweight=700, color=INK, path_effects=halo, zorder=9)
-    fig.text(0.05, 0.978, "Gdzie tramwaje stoją\nna światłach", fontsize=24, fontweight=800, family=P.HEAD, va="top", color=INK, linespacing=1.05)
-    fig.text(0.95, 0.975, f"{int(C.DATE[6:])}.{int(C.DATE[4:6])}.{C.DATE[:4]}, cały dzień", fontsize=9.5, color=INK2, ha="right", va="top")
-    fig.text(0.05, 0.022, "Dane: GPS ZTM, OpenStreetMap; czas na światłach częściowo szacowany", fontsize=7, color=INK2, va="center")
+        ax.annotate(name, (x, y), xytext=off, textcoords="offset points", ha=ha, va="center", fontsize=12, fontweight=700, color=INK, path_effects=halo, zorder=9)
+    fig.text(0.05, 0.978, "Gdzie tramwaje stoją\nna światłach", fontsize=27, fontweight=800, family=HEAD, va="top", color=INK, linespacing=1.05)
+    fig.text(0.95, 0.975, f"{int(C.DATE[6:])}.{int(C.DATE[4:6])}.{C.DATE[:4]}, cały dzień", fontsize=11, color=INK2, ha="right", va="top")
+    fig.text(0.05, 0.022, "Dane: GPS ZTM, OpenStreetMap; czas na światłach częściowo szacowany", fontsize=8.5, color=INK2, va="center")
     # legend
     x0, bw = 0.60, 0.07
-    fig.text(x0, 0.943, "sekundy na światłach na 1 km", fontsize=8.5, color=INK2, va="center")
-    sw = [fig.add_artist(plt.Rectangle((x0 + i * bw, 0.925), bw, 0.009, transform=fig.transFigure, linewidth=0)) for i in range(5)]
+    fig.text(x0, 0.944, "sekundy na światłach na 1 km", fontsize=10.5, color=INK2, va="center")
+    sw = [fig.add_artist(plt.Rectangle((x0 + i * bw, 0.924), bw, 0.011, transform=fig.transFigure, linewidth=0)) for i in range(5)]
+    tick = []
     for i, v in enumerate(CLASSES):
-        fig.text(x0 + (i + 1) * bw, 0.916, str(v), fontsize=8, color=INK2, ha="center", va="center")
+        tick.append(fig.text(x0 + (i + 1) * bw, 0.9145, str(v), fontsize=10, color=INK2, ha="center", va="center"))
     lx = fig.add_axes([0, 0, 1, 1], zorder=10); lx.axis("off"); lx.set_xlim(0, 1); lx.set_ylim(0, 1)
-    lx.scatter([x0 + 0.014], [0.897], s=K * 40, c=CIRCLE, edgecolors="#ffffff", linewidths=1)
-    lx.text(x0 + 0.014, 0.897, "40", color="#ffffff", fontsize=7.6, fontweight=800, ha="center", va="center_baseline")
-    lx.text(x0 + 0.036, 0.897, "średni postój na skrzyżowaniu, s", fontsize=8.5, color=INK2, va="center")
+    lx.scatter([x0 + 0.018], [0.8985], s=K * 26, c=CIRCLE, edgecolors="#ffffff", linewidths=1)
+    lx.text(x0 + 0.018, 0.8985, "40", color="#ffffff", fontsize=10, fontweight=800, ha="center", va="center_baseline")
+    lx.text(x0 + 0.044, 0.8985, f"postój na skrzyżowaniu, s (od {CIRCLE_S})", fontsize=10.5, color=INK2, va="center")
     C.PNG.mkdir(parents=True, exist_ok=True); ims = []
     for p in pals:
         col = [matplotlib.colors.to_rgb(q) for q in PALS[p]]
         main.set_color([col[q] for q in cl])
         for a, q in zip(sw, col):
             a.set_facecolor(q)
+        for i, a in enumerate(tick):                          # no limit between two classes of the same colour
+            a.set_visible(col[i] != col[i + 1])
         fo = C.PNG / f"swiatla_odcinki_{p}.png"; fig.savefig(fo, facecolor=BG); print(fo)
 
 
 def main():
-    a = argparse.ArgumentParser(); a.add_argument("--pal", default="cream,teal"); a.add_argument("--stats", action="store_true"); a = a.parse_args()
+    a = argparse.ArgumentParser(); a.add_argument("--pal", default="ember,focus"); a.add_argument("--stats", action="store_true"); a = a.parse_args()
     seg, J, R, nodes = prepare()
     print(R[R.km > 300].sort_values("skm").skm.round(0).astype(int).to_dict())
     print("s/km per stretch p10/50/90:", np.nanpercentile([q["v"] for q in seg], [10, 50, 90]).round())

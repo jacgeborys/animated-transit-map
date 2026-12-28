@@ -15,6 +15,7 @@ import matplotlib.patheffects
 import matplotlib.pyplot as plt
 import bus_anim as BA
 import ta_config as C
+from social_style import bahnschrift
 
 FFMPEG = r"C:\ffmpeg\bin\ffmpeg.exe"
 L = 3500                                  # m raced
@@ -29,28 +30,6 @@ XL = (0.27, 0.73)
 MAP_Y = (0.115, 0.838)                      # city map under each track (figure), rotated so that the street runs vertically
 GAP = 0.006                               # half of the gap between the two maps
 LOOKS = ("frame", "shade", "outline", "plain")   # flat map + frame / soft shadows / thin contours / flat, no frame
-
-
-def bahnschrift():
-    """matplotlib only sees the default weight of a variable font: cut static weights of Windows' Bahnschrift into _cache
-    (Microsoft font - never commit them)."""
-    from matplotlib import font_manager as fm
-    d = C.CACHE / "fonts"; d.mkdir(parents=True, exist_ok=True)
-    for w in (400, 600, 700):
-        f = d / f"bahnschrift_{w}.ttf"
-        if not f.exists():
-            from fontTools.ttLib import TTFont
-            from fontTools.varLib import instancer
-            t = instancer.instantiateVariableFont(TTFont(r"C:\Windows\Fonts\bahnschrift.ttf"), {"wght": w, "wdth": 100})
-            for n in list(t["name"].names):
-                if n.nameID in (16, 17, 21, 22, 25):
-                    t["name"].removeNames(nameID=n.nameID)
-            sub = {400: "Regular", 600: "SemiBold", 700: "Bold"}[w]
-            for i, v in ((1, "Bahnschrift Race"), (2, sub), (4, f"Bahnschrift Race {sub}"), (6, f"BahnschriftRace-{sub}")):
-                t["name"].setName(v, i, 3, 1, 0x409); t["name"].setName(v, i, 1, 0, 0)
-            t["OS/2"].usWeightClass = w; t.save(f)
-        fm.fontManager.addfont(str(f))
-    return ["Bahnschrift Race"]
 
 
 HEAD = bahnschrift()
@@ -326,7 +305,16 @@ def figure(lanes):
                       dict(fontsize=34, fontweight=800, family=HEAD, color=INK, va="center", zorder=9))
         kw = dict(fontsize=14, fontweight=700, color=RED, va="center", zorder=9)
         lost = slots(fig, ax, "na światłach 0:00", 0.215 if i == 0 else 0.785, 0.0705, i == 1, kw)   # beside the clock, same baseline
-        dyn.append((r, at, done, dots, head, clock, lost))
+        rings = [ax.scatter([0], [0], s=0, facecolors="none", edgecolors=INK, linewidths=2.5, zorder=7) for _ in range(2)]
+        dyn.append((r, at, done, dots, head, clock, lost, rings))
+    # gap to the winner: appears when the first tram arrives, counts until the second one does
+    win, lose = sorted((int(r["T"]) for r in lanes)); k = int(lanes[1]["T"] > lanes[0]["T"])
+    gx = 0.425 if k == 0 else 0.475
+    plus = T(gx, 0.0745, "", fontsize=22, fontweight=700, ha="left" if k == 0 else "right")
+    gap = slots(fig, ax, "0:00", gx + 0.021 if k == 0 else gx, 0.0745, k == 1,
+                dict(fontsize=22, fontweight=700, color=INK, va="center", zorder=9))
+    if k:
+        plus.set_x(gx - 0.100)
     for xa, xb, xt in ((XL[0] + 0.02, 0.5 - GAP, 0.44), (0.5 + GAP, XL[1] - 0.02, 0.56)):
         ax.plot([xa, xb], [Y0, Y0], color=INK, lw=0.8, ls=(0, (3, 3)), zorder=1)
         T(xt, Y0 + 0.011, "start", fontsize=10, fontweight=700, ha="center", **halo)
@@ -335,7 +323,13 @@ def figure(lanes):
     T(0.95, 0.026, "Dane: GPS ZTM, OpenStreetMap; czas na światłach częściowo szacowany", fontsize=8, color=INK2, ha="right")
 
     def draw(t):
-        for r, at, done, dots, head, clock, lost in dyn:
+        on = t >= win
+        plus.set_text("+" if on else ""); gap(mmss(min(int(t), lose) - win) if on else "    ")
+        for r, at, done, dots, head, clock, lost, rings in dyn:
+            for n, q in enumerate(rings):                    # arrival: two rings spreading from the finish stop
+                f = (t - r["T"] - n * 12) / 36
+                live = 0 <= f <= 1
+                q.set_offsets([at(L)]); q.set_sizes([(18 + 62 * f) ** 2 if live else 0]); q.set_alpha((1 - f) if live else 0)
             tt = min(t, r["T"]); m = float(np.interp(tt, r["ts"], r["ms"]))
             done.set_data(*at(np.r_[GR[GR < m], m])); hx, hy = at(m); head.set_data([hx], [hy])
             red = 0
@@ -347,8 +341,8 @@ def figure(lanes):
                 s_wh.set_sizes([K * w]); s_red.set_sizes([K * q + (K * w if q else 0)])
                 lab.set_text(f"{q:.0f} s" if q >= 5 and tt >= e[1] + e[2] + e[3] else "")   # once, when the wait ends
             clock(f"{int(tt) // 60:02d}:{int(tt) % 60:02d}"); lost(f"na światłach {mmss(red)}")
-    moving = [a_ for r, at, done, dots, head, clock, lost in dyn
-              for a_ in [done, head, *clock.arts, *lost.arts, *(q for d_ in dots for q in (*d_[1], d_[2]))]]
+    moving = [plus, *gap.arts] + [a_ for r, at, done, dots, head, clock, lost, rings in dyn
+              for a_ in [done, head, *rings, *clock.arts, *lost.arts, *(q for d_ in dots for q in (*d_[1], d_[2]))]]
     return fig, draw, sorted(moving, key=lambda a_: a_.get_zorder())
 
 
@@ -395,7 +389,7 @@ def main():
             draw(t); fig.canvas.draw(); ims.append(Image.fromarray(np.asarray(fig.canvas.buffer_rgba())).convert("RGB"))
         o = Image.new("RGB", (ims[0].width * 2, ims[0].height)); [o.paste(m, (n * m.width, 0)) for n, m in enumerate(ims)]
         o.save(out / f"wyscig_still_{C.DATE}_{a.look}.png"); return
-    ts = np.r_[np.arange(0, end, SPEED / FPS), np.full(HOLD_S * FPS, end)]
+    ts = np.arange(0, end + HOLD_S * SPEED, SPEED / FPS)     # time runs on after the finish (rings); trams and clocks stop
     n = max(2, min(8, (os.cpu_count() or 4) // 2))       # ~0.3 GB each
     tmp = C.CACHE / "race_parts"; tmp.mkdir(exist_ok=True)
     with ProcessPoolExecutor(n) as ex:

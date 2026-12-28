@@ -549,6 +549,8 @@ of the big junction before them.
 - Tracks follow the real GTFS shape (`track()`) on the real city map (`city_map()`), both rotated so the street runs roughly
   vertically, same scale. Texts minimal;
   counters in fixed digit cells (`slots()`), so they never jump. Not posted yet.
+- Finish: two rings when a tram arrives; from the first arrival a live gap counter ("+5:44") next to the slower clock.
+- Shared font code: `social_style.py` (also used by `tram_lights_map.py`).
 - Layout is for phones: 4:5, map as tall as possible, no text below 10 pt except the source line.
 - **Look (28.12):** `--look frame` (default) = flat map to the page edges, thin frame lines, soft shadow
   under the track only; `shade` (too busy, kept for later) = soft building / track shadows + darker inner band on parks and water; `outline` =
@@ -557,10 +559,12 @@ of the big junction before them.
   (Microsoft font, never commit). National Geographic's own font is Geograph (Klim, paid).
 
 **Static city map "Gdzie tramwaje stoją na światłach" (23.12, `tram_lights_map.py`):** `TA_DATE=20261209 py -3.11
-tram_lights_map.py [--pal cream,teal] [--stats]` (~25 s) -> `_output/tram/png/<date>/swiatla_odcinki_<palette>.png`. Companion of the race.
+tram_lights_map.py [--pal ember,focus,cream,teal] [--stats]` (~25 s) -> `_output/tram/png/<date>/swiatla_odcinki_<palette>.png`. Companion of the race.
 - Lines: network cut where tracks branch (long stretches into ~1.7 km parts), one solid colour each = seconds at lights per
   tram and km, both directions together, whole day, 5 classes (15/30/45/60 s/km). A stretch < 0.5 km counts as 0.5 km.
-- Circles with the number inside: average wait per passing tram at junctions >= 25 s and >= 200 trams/day; signal groups
+- **Look (28.12):** `focus` (recommended) = stretches < 30 s/km white and thin, the rest orange -> red -> near-black; `ember` =
+  all classes coloured. Both light -> dark and thicker = worse, so they work for colour-blind readers; `teal` does not.
+- Circles with the number inside: average wait per passing tram at junctions >= 30 s (was 25; too many circles) and >= 200 trams/day; signal groups
   < 130 m apart = one junction; a circle that would touch a bigger one is left out.
 - Same rules as the race: a wait is "lights" only with a signal <= 150 m ahead, first / last 400 m of each trip left out
   (no more red terminus loops), near-side platform wait is an estimate. 9.12: 577 tram-h at lights; worst Al. Reymonta x
