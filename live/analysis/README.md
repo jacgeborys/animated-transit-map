@@ -573,11 +573,14 @@ tram_lights_map.py [--pal ember,focus,cream,teal] [--stats]` (~25 s) -> `_output
   tram is early or late -> lights, not timetable holding), Grójecka x Banacha 46, Wawelska x Grójecka 45.
 
 **Map pair "Czas na światłach" (28.12, `tram_lights_pair.py`):** `TA_DATE=20261209 py -3.11 tram_lights_pair.py [--themes
-teal,light,dark] [--near]` (~17 s) -> `_output/tram/png/<date>/pary_<skrzyzowania|trasy>_<theme>[_razem].png`. One message per map:
-circles = average wait per tram at each junction, lines = seconds per km. Calm background (no buildings, main streets only).
-- `--near` (`_razem`, recommended) counts ALL waiting at lights incl. the near-side platform estimate, like the race. Without it 44 %
-  of the time is gone (577 -> 323 tram-h) and Wawelska / Dickensa nearly vanish, which contradicts the published race.
-- `teal` = colours of the race (teal track, red circles); whole day here vs 7-9 h towards the centre in the race, so numbers differ.
+white,white_bud,teal,light,dark] [--gps]` (~25 s) -> `_output/tram/png/<date>/pary_<skrzyzowania|trasy>_<theme>[_gps].png`. One message
+per map: circles = average wait per tram at each junction, lines = seconds per km.
+- Counts ALL waiting at lights incl. the near-side platform estimate, like the race. `--gps` = standing before the lights only: 44 % of
+  the time is gone (577 -> 323 tram-h), Wawelska / Dickensa nearly vanish. (Files `*_razem.png` = the first run of today's default;
+  teal / light / dark files without a suffix are still the GPS-only version until re-rendered.)
+- `white` (chosen background) = three tone steps: white streets < warm grey ground < dark tram lines; no buildings (`white_bud` has
+  faint ones, they add only texture at this scale). Circles pale -> full red at 30 s = where the numbers start.
+- Whole day here vs 7-9 h towards the centre in the race, so numbers differ (Dickensa 31 vs 51 s).
 
 **What works for trams (24.12, `tram_fast_maps.py`):** `TA_DATE=20261209 py -3.11 tram_fast_maps.py [--maps zielone,tempo] [--stats]`
 (~40 s) -> `_output/tram/png/<date>/zielone.png`, `tempo.png`. Same view as `tram_lights_map.py`.

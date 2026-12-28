@@ -1,10 +1,10 @@
 """
 Pair of static maps, one message each: "skrzyzowania" = circles (average wait at the lights per passing tram), "trasy" =
-lines (seconds at the lights per tram and km). Default: only standing BEFORE the lights by GPS. --near adds the estimated
-wait for green at near-side platforms, as in tram_race.py (files ..._razem.png); without it 44 % of the time is missing.
-    TA_DATE=20261209 py -3.11 tram_lights_pair.py [--themes teal,light,dark] [--near]
-        -> _output/tram/png/<date>/pary_<skrzyzowania|trasy>_<theme>[_razem].png
-Calm background on purpose: no buildings, main streets only.
+lines (seconds at the lights per tram and km). ALL waiting at lights = standing before them (GPS) + the
+estimated wait for green at near-side platforms, as in tram_race.py. --gps = the first part only (files ..._gps.png; 44 % less).
+    TA_DATE=20261209 py -3.11 tram_lights_pair.py [--themes white,white_bud,teal,light,dark] [--gps]
+        -> _output/tram/png/<date>/pary_<skrzyzowania|trasy>_<theme>[_gps].png
+Tone order of the white themes: streets lighter than the ground, tram lines darker (ground in the middle).
 """
 import argparse, sys
 from concurrent.futures import ProcessPoolExecutor
@@ -14,7 +14,7 @@ matplotlib.use("Agg")
 import matplotlib.patheffects as pe
 import matplotlib.pyplot as plt
 from matplotlib.collections import LineCollection
-from matplotlib.colors import to_rgb
+from matplotlib.colors import LinearSegmentedColormap, to_rgb
 import ta_config as C
 import bus_anim as BA
 import pngs as P
@@ -23,9 +23,15 @@ from tram_lights_map import MAP_AX, STREETS, VIEW, prepare
 
 K = 13                                    # circle area, pt^2 per second
 MIN_S, MIN_TRAMS, LABEL_S = 2, 100, {False: 20, True: 30}    # circles: shortest wait drawn, least trams a day, number inside from
-CLASSES, WIDTHS = {False: [15, 30, 45], True: [20, 40, 60]}, [3.2, 4.6, 6.2, 8.0]     # s/km without / with --near
+CLASSES, WIDTHS = {False: [15, 30, 45], True: [20, 40, 60]}, [3.2, 4.6, 6.2, 8.0]     # s/km; False = --gps
 # track = the line on the circle map; ramp = classes on the line map (calm -> worst)
+# bg = page, map = ground of the map, bld = buildings (None: left out), dots = circle colour from 2 s to LABEL_S and more
+WHITE = dict(bg="#faf8f5", map="#e8e5de", water="#b9d0df", green="#d3dfc8", road="#ffffff", ink="#15171c", ink2="#55585e", rule="#8d8b85",
+             track="#2b3740", edge="#ffffff", dots=["#f4a698", "#e8574f", "#cf0a1c"], ring="#ffffff",
+             ramp=["#71838d", "#f59a23", "#dc1f26", "#520614"])
 THEMES = {
+    "white": WHITE,
+    "white_bud": {**WHITE, "bld": "#dcd8cf"},
     "teal": dict(bg="#cfcdc7", water="#b4c4cf", green="#c6ccbe", road="#dbd9d3", ink="#15171c", ink2="#4c4f55", rule="#5d5c58",
                  track="#1f8490", edge="#f7f5f0", dot="#c4121f", ring="#ffffff", ramp=["#1f8490", "#f6b04a", "#dd2a2a", "#560816"]),
     "light": dict(bg="#f4f2ed", water="#cddce6", green="#e5eadd", road="#e2dfd8", ink="#15171c", ink2="#55585e", rule="#8d8b85",
@@ -42,13 +48,19 @@ def render(args):
     cx, cy, h = VIEW; w = h * (MAP_AX[2] * 8) / (MAP_AX[3] * 10); bd = (cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2)
     ax.set_xlim(bd[0], bd[2]); ax.set_ylim(bd[1], bd[3])
     P.context_layers(bd).plot(ax=ax, color=S["water"], linewidth=0, zorder=1, aspect=None)
+    ax.add_patch(plt.Rectangle((bd[0], bd[1]), w, h, color=S.get("map", S["bg"]), lw=0, zorder=0))
+    white = "map" in S                                     # white streets need the middle class too, to read as a street grid
     for q, a in BA.draw_roads(ax, bd).items():
-        a.set_color(S["road"]); a.set_visible(q <= 3)
-    for a in BA.basemap_layers(fig, ax, bd, ("parks",)).values():
-        im = np.asarray(a.get_array()).copy(); im[:, :, :3] = to_rgb(S["green"]); a.set_data(im)
+        a.set_color(S["road"]); a.set_visible(q <= (4 if white else 3))
+        if white:
+            a.set_linewidth({1: 3.0, 2: 2.6, 3: 1.8, 4: 0.9}.get(int(q), 0.5))
+    for key, a in BA.basemap_layers(fig, ax, bd, ("parks", "bld") if S.get("bld") else ("parks",)).items():
+        im = np.asarray(a.get_array()).copy(); im[:, :, :3] = to_rgb(S["green" if key == "parks" else "bld"]); a.set_data(im)
+    ramp = LinearSegmentedColormap.from_list("dots", S["dots"] if "dots" in S else [S["dot"]] * 2)
+    dot = lambda v: ramp((v - MIN_S) / (LABEL_S[near] - MIN_S))       # full colour exactly where the numbers start
     for y in (MAP_AX[1], MAP_AX[1] + MAP_AX[3]):
         fig.add_artist(plt.Line2D([0, 1], [y, y], color=S["rule"], lw=1.1, zorder=11))
-    halo = [pe.withStroke(linewidth=3, foreground=S["bg"])]
+    halo = [pe.withStroke(linewidth=3, foreground=S.get("map", S["bg"]))]
     for nm, x, y, off, ha in STREETS:
         ax.annotate(nm, (x, y), xytext=off, textcoords="offset points", ha=ha, va="center", fontsize=12, fontweight=600, color=S["ink"],
                     path_effects=halo, zorder=9)
@@ -61,7 +73,7 @@ def render(args):
     lines = lambda col, lw, z: ax.add_collection(LineCollection(L, colors=col, linewidths=lw, capstyle="round", joinstyle="round", zorder=z))
 
     def save(kind, t):
-        title.set_text(t); C.PNG.mkdir(parents=True, exist_ok=True); fo = C.PNG / f"pary_{kind}_{name}{'_razem' * near}.png"; fig.savefig(fo, facecolor=S["bg"]); out.append(str(fo))
+        title.set_text(t); C.PNG.mkdir(parents=True, exist_ok=True); fo = C.PNG / f"pary_{kind}_{name}{'_gps' * (not near)}.png"; fig.savefig(fo, facecolor=S["bg"]); out.append(str(fo))
         for a in [*ax.get_children(), *lx.get_children()]:
             if a not in base:
                 a.remove()
@@ -69,13 +81,13 @@ def render(args):
     lines(S["edge"], 5.0, 4); lines(S["track"], 3.4, 5)
     for r in J[(J.wait >= MIN_S) & (J.n >= MIN_TRAMS)].sort_values("wait").itertuples():          # biggest on top: numbers stay readable
         if bd[0] < r.x < bd[2] and bd[1] < r.y < bd[3]:
-            ax.scatter([r.x], [r.y], s=K * r.wait, c=S["dot"], alpha=0.9, edgecolors=S["ring"], linewidths=0.8, zorder=7)
+            ax.scatter([r.x], [r.y], s=K * r.wait, c=[dot(r.wait + 0.5)], alpha=1 if "dots" in S else 0.9, edgecolors=S["ring"], linewidths=0.8, zorder=7)
             if r.wait >= LABEL_S[near] - 0.5:
                 ax.text(r.x, r.y, f"{r.wait:.0f}", color="#ffffff", fontsize=min(13, 6 + r.wait / 7), fontweight=700, ha="center",
                         va="center_baseline", zorder=8)
     lx.text(0.60, 0.940, "średni postój tramwaju, sekundy", fontsize=10.5, color=S["ink2"], va="center")
     for x, v in ((0.615, 5), (0.705, 20), (0.81, 40)):
-        lx.scatter([x], [0.910], s=K * v, c=S["dot"], edgecolors=S["ring"], linewidths=0.8)
+        lx.scatter([x], [0.910], s=K * v, c=[dot(v)], edgecolors=S["ring"], linewidths=0.8)
         lx.text(x + 0.012 + np.sqrt(K * v) / 2 / 576, 0.910, str(v), fontsize=11, color=S["ink2"], va="center")
     save("skrzyzowania", "Czas na światłach\nna skrzyżowaniach")
     # 2. routes
@@ -92,7 +104,7 @@ def render(args):
 
 
 def main():
-    a = argparse.ArgumentParser(); a.add_argument("--themes", default="teal,light,dark"); a.add_argument("--near", action="store_true"); a = a.parse_args()
+    a = argparse.ArgumentParser(); a.add_argument("--themes", default="white,white_bud"); a.add_argument("--gps", action="store_true"); a = a.parse_args(); a.near = not a.gps
     seg, J, _, _ = prepare(near=a.near)
     print("s/km p50/75/90/95:", np.nanpercentile([q["v"] for q in seg], [50, 75, 90, 95]).round())
     print(J[J.n >= MIN_TRAMS].sort_values("wait", ascending=False).head(12)[["name", "n", "wait"]].round(0).to_string())
