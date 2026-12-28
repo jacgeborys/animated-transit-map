@@ -61,7 +61,8 @@ def merge(xy, r):
     return fcluster(linkage(xy, "average"), r, "distance") if len(xy) > 1 else np.ones(len(xy), int)
 
 
-def prepare():
+def prepare(near=True):
+    """near=False: only standing before the lights (GPS), without the estimated wait at near-side platforms."""
     from pyproj import Transformer
     c, D = C.CACHE, C.DATE
     ns = pd.read_parquet(c / f"net_samples_{D}.parquet").sort_values(["shape_id", "m"])
@@ -106,7 +107,7 @@ def prepare():
                 w = idx == i; loss[s].append((np.average(x[w], weights=t[w]), t[w].sum()))
                 if js[i] in seen:
                     jl[js[i]] += t[w].sum()
-        if s in nrs:
+        if near and s in nrs:
             for j, h in nrs[s].hidden_s.clip(lower=0).groupby(nrs[s].j).sum().items():
                 if j in mv.index and h > 0:
                     u = m[T.query(mv.loc[j, ["x", "y"]].to_numpy(float))[1]]
