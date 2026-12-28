@@ -1,9 +1,10 @@
 """
-Pair of static maps, one message each: "skrzyzowania" = circles (average wait at the lights per passing tram), "trasy" =
+Set of static maps, one message each: "skrzyzowania" = circles (average wait at the lights per passing tram), "lacznie" = circles (hours
+a day of all trams together), "trasy" =
 lines (seconds at the lights per tram and km, smooth along the track, colour + width). ALL waiting at lights = standing before them (GPS) + the
 estimated wait for green at near-side platforms, as in tram_race.py. --gps = the first part only (files ..._gps.png; 44 % less).
     TA_DATE=20261209 py -3.11 tram_lights_pair.py [--gps]
-        -> _output/tram/png/<date>/pary_<skrzyzowania|trasy>_white[_gps].png
+        -> _output/tram/png/<date>/pary_<skrzyzowania|lacznie|trasy>_white[_gps].png
 Tone order: streets lighter than the ground, tram lines darker (ground in the middle).
 """
 import argparse, sys
@@ -24,6 +25,7 @@ from tram_lights_map import MAP_AX, VIEW, prepare
 K = 13                                    # circle area, pt^2 per second
 MIN_S, MIN_TRAMS, LABEL_S = 2, 100, {False: 20, True: 30}    # circles: shortest wait drawn, least trams a day, number inside from
 TOP, LW = 70, (2.8, 8.0)                   # line map: s/km where the colour scale ends; line width at 0 and at TOP
+K_H, MIN_H, LABEL_H = 26, 0.3, 10          # total map: circle area per hour, smallest circle, number inside from (hours a day)
 BEND_M = 120                              # street names follow the track smoothed by this much (gaussian sigma)
 FS = 7.5                                  # street names, pt
 # track = the line on the circle map; ramp = classes on the line map (calm -> worst)
@@ -96,7 +98,6 @@ def render(seg, J, near):
     for a in BA.basemap_layers(fig, ax, bd, ("parks",)).values():
         im = np.asarray(a.get_array()).copy(); im[:, :, :3] = to_rgb(S["green"]); a.set_data(im)
     ramp = LinearSegmentedColormap.from_list("dots", S["dots"])
-    dot = lambda v: ramp((v - MIN_S) / (LABEL_S[near] - MIN_S))       # full colour exactly where the numbers start
     for y in (MAP_AX[1], MAP_AX[1] + MAP_AX[3]):
         fig.add_artist(plt.Line2D([0, 1], [y, y], color=S["rule"], lw=1.1, zorder=11))
     halo = [pe.Stroke(linewidth=2.2, foreground=S["map"])]
@@ -114,20 +115,28 @@ def render(seg, J, near):
             if a not in base:
                 a.remove()
     # 1. intersections
+    def circles(x, y, v, k, vmin, full, legend, ticks):
+        """Circles with area k * v (pt^2), pale -> full red at `full` = where the numbers start; names and legend to match."""
+        ok = (x > bd[0]) & (x < bd[2]) & (y > bd[1]) & (y < bd[3]); col = lambda q: ramp((q - vmin) / (full - vmin))
+        street_names(ax, 9, w / 576, halo, np.c_[x, y, np.sqrt(k * v) / 2 * w / 576])
+        lines(S["edge"], 5.0, 4); lines(S["track"], 3.4, 5)
+        for a, b, q in sorted(zip(x[ok], y[ok], v[ok]), key=lambda z: z[2]):          # biggest on top: numbers stay readable
+            ax.scatter([a], [b], s=k * q, c=[col(q + 0.5)], edgecolors=S["ring"], linewidths=0.8, zorder=7)     # +0.5: 29.5 is shown as 30
+            if round(q) >= full:
+                ax.text(a, b, f"{q:.0f}", color="#ffffff", fontsize=min(13, 6 + k * q / K / 7), fontweight=700, ha="center", va="center_baseline",
+                        zorder=8)
+        lx.text(0.60, 0.940, legend, fontsize=10.5, color=S["ink2"], va="center")
+        for a, q in zip((0.615, 0.705, 0.81), ticks):
+            lx.scatter([a], [0.910], s=k * q, c=[col(q)], edgecolors=S["ring"], linewidths=0.8)
+            lx.text(a + 0.012 + np.sqrt(k * q) / 2 / 576, 0.910, str(q), fontsize=11, color=S["ink2"], va="center")
     q = J[(J.wait >= MIN_S) & (J.n >= MIN_TRAMS)]
-    street_names(ax, 9, w / 576, halo, np.c_[q.x, q.y, np.sqrt(K * q.wait) / 2 * w / 576].astype(float))
-    lines(S["edge"], 5.0, 4); lines(S["track"], 3.4, 5)
-    for r in J[(J.wait >= MIN_S) & (J.n >= MIN_TRAMS)].sort_values("wait").itertuples():          # biggest on top: numbers stay readable
-        if bd[0] < r.x < bd[2] and bd[1] < r.y < bd[3]:
-            ax.scatter([r.x], [r.y], s=K * r.wait, c=[dot(r.wait + 0.5)], edgecolors=S["ring"], linewidths=0.8, zorder=7)
-            if r.wait >= LABEL_S[near] - 0.5:
-                ax.text(r.x, r.y, f"{r.wait:.0f}", color="#ffffff", fontsize=min(13, 6 + r.wait / 7), fontweight=700, ha="center",
-                        va="center_baseline", zorder=8)
-    lx.text(0.60, 0.940, "średni postój tramwaju, sekundy", fontsize=10.5, color=S["ink2"], va="center")
-    for x, v in ((0.615, 5), (0.705, 20), (0.81, 40)):
-        lx.scatter([x], [0.910], s=K * v, c=[dot(v)], edgecolors=S["ring"], linewidths=0.8)
-        lx.text(x + 0.012 + np.sqrt(K * v) / 2 / 576, 0.910, str(v), fontsize=11, color=S["ink2"], va="center")
+    circles(*(q[c].to_numpy(float) for c in ("x", "y", "wait")), K, MIN_S, LABEL_S[near], "średni postój tramwaju, sekundy", (5, 20, 40))
     save("skrzyzowania", "Czas na światłach\nna skrzyżowaniach")
+    # 1b. the same junctions, all trams of the day together: tram_h of movements_<date>.csv = the hours quoted in the post
+    if near:
+        q = pd.read_csv(C.OUT / f"movements_{C.DATE}.csv").groupby("j").agg(x=("x", "first"), y=("y", "first"), h=("tram_h", "sum")); q = q[q.h >= MIN_H]
+        circles(*(q[c].to_numpy(float) for c in ("x", "y", "h")), K_H, MIN_H, LABEL_H, "wszystkie tramwaje, godziny na dobę", (1, 5, 20))
+        save("lacznie", "Łączny czas na światłach\nna skrzyżowaniach")
     # 2. routes
     street_names(ax, 11, w / 576, halo)
     P2 = np.concatenate([np.stack([q["xy"][:-1], q["xy"][1:]], 1) for q in seg])           # one little piece per 10 m of track

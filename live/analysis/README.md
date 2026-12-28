@@ -572,7 +572,7 @@ tram_lights_map.py [--pal ember,focus,cream,teal] [--stats]` (~25 s) -> `_output
   Broniewskiego 53 s, Al. Wilanowska x Al. Rzeczypospolitej 52 s (southbound stop Sobieskiego: median dwell 90 s whether the
   tram is early or late -> lights, not timetable holding), Grójecka x Banacha 46, Wawelska x Grójecka 45.
 
-**Map pair "Czas na światłach" (28.12, `tram_lights_pair.py`):** `TA_DATE=20261209 py -3.11 tram_lights_pair.py [--gps]` (~15 s) -> `_output/tram/png/<date>/pary_<skrzyzowania|trasy>_white[_gps].png`. One message
+**Map pair "Czas na światłach" (28.12, `tram_lights_pair.py`):** `TA_DATE=20261209 py -3.11 tram_lights_pair.py [--gps]` (~15 s) -> `_output/tram/png/<date>/pary_<skrzyzowania|lacznie|trasy>_white[_gps].png`. One message
 per map: circles = average wait per tram at each junction, lines = seconds per km.
 - Counts ALL waiting at lights incl. the near-side platform estimate, like the race. `--gps` = standing before the lights only: 44 % of
   the time is gone (577 -> 323 tram-h), Wawelska / Dickensa nearly vanish. These two maps replace
@@ -588,6 +588,9 @@ per map: circles = average wait per tram at each junction, lines = seconds per k
 - Sobieskiego: 18-20 s/km on the raced part (Grójecka 69). South of it the dark spot = Al. Wilanowska x Al. Rzeczypospolitej (52 s, stop
   Sobieskiego), almost all of it the ESTIMATED platform wait southbound (~80 s per tram) -> check on site before quoting it.
 - Street names bend along the smoothed track, letter by letter (`street_names()`, `BEND_M`, points in `NAMES`, size `FS`); on the circle map each name moves out only as far as it must to clear the circles.
+- `lacznie` (28.12, for the comments under the post) = hours a day of all trams per junction, from `movements_<date>.csv` (`tram_h`), the
+  source of the hours quoted in the post: Centralny 27, Centrum 25, Dw. Wilenski and Kercelak 20. The other maps leave out route ends,
+  depot runs and rare variants, so wait x trams gives ~10 % less there (Kercelak 18 h). Do not add the two up or quote a city total.
 - Whole day here vs 7-9 h towards the centre in the race, so numbers differ (Dickensa 31 vs 51 s).
 
 **What works for trams (24.12, `tram_fast_maps.py`):** `TA_DATE=20261209 py -3.11 tram_fast_maps.py [--maps zielone,tempo] [--stats]`
