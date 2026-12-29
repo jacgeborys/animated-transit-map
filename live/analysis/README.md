@@ -602,7 +602,7 @@ per map: circles = average wait per tram at each junction, lines = seconds per k
   where tram lines cross, join or split (`tram_crossings()` in `tram_lights_map.py`: tracks leave in >= 3 directions 100 m away, or lights
   < 100 m from a branching point). They stay as grey rings. Circle sizes as on the full maps; on the hours map numbers start at 5 h, not 10.
   Never word it as "where priority is possible": that was not checked. Lost time is not the same as time that can be saved.
-- **`..._kolory` (29.12, for a general audience):** both kinds on one map: tram crossings purple (blue read as "good", amber as "milder", graphite as "switched off"), all other junctions red (`KIND`), one solid
+- **`..._kolory` (29.12, for a general audience):** both kinds on one map: tram crossings light grey, drawn under the red ones (user's choice; blue read as "good", dark grey stood out more than red), all other junctions red (`KIND`), one solid
   colour each, only the size shows the value; key in the south-west corner. Suggested instead of `_bez_linii`; user has not chosen yet.
 - Split: tram crossings 344 h a day (72 lights), elsewhere 297 h (293 lights). The script prints the worst stretches between crossings.
   Marszalkowska Centrum - Pl. Zbawiciela 19 h, 69 s per tram on 1.1 km, 4 of 19 h estimated; on to Goworka 16 h, 39 s. Together 35 h, 108 s:
