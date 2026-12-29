@@ -6,7 +6,7 @@ estimated wait for green at near-side platforms, as in tram_race.py. --gps = the
     TA_DATE=20261209 py -3.11 tram_lights_pair.py [--gps]
         -> _output/tram/png/<date>/pary_<skrzyzowania|lacznie|trasy>_white[_gps].png
 ..._bez_linii = the two circle maps without the junctions where tram lines cross, join or split (grey rings there); same circle sizes.
-..._kolory = both kinds on one map in two colours: tram crossings light grey and underneath, all other junctions red; only the size shows the value.
+..._kolory = both kinds on one map in two colours: tram crossings orange and underneath, all other junctions red; only the size shows the value.
 Also prints the stretches between tram crossings with the most hours at lights (chains of small waits no circle shows).
 Tone order: streets lighter than the ground, tram lines darker (ground in the middle).
 """
@@ -28,8 +28,8 @@ from tram_lights_map import MAP_AX, VIEW, prepare
 K = 13                                    # circle area, pt^2 per second
 MIN_S, MIN_TRAMS, LABEL_S = 2, 100, {False: 20, True: 30}    # circles: shortest wait drawn, least trams a day, number inside from
 TOP, LW = 70, (2.8, 8.0)                   # line map: s/km where the colour scale ends; line width at 0 and at TOP
-KIND = {True: "#b4b9bf", False: "#d10f1f"}  # two-colour maps: tram crossing / other junction
-ALPHA = {True: 0.93, False: 0.78}                               # ... fill of their circles (rim and numbers stay solid)
+KIND = {True: "#f2a01e", False: "#d10f1f"}  # two-colour maps: tram crossing / other junction
+ALPHA = {True: 0.88, False: 0.78}                               # ... fill of their circles (rim and numbers stay solid)
 LABEL_H2 = 5                               # the same without tram crossings
 K_H, MIN_H, LABEL_H = 26, 0.3, 10          # total map: circle area per hour, smallest circle, number inside from (hours a day)
 BEND_M = 120                              # street names follow the track smoothed by this much (gaussian sigma)
