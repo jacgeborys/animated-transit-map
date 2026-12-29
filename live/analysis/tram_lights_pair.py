@@ -6,6 +6,7 @@ estimated wait for green at near-side platforms, as in tram_race.py. --gps = the
     TA_DATE=20261209 py -3.11 tram_lights_pair.py [--gps]
         -> _output/tram/png/<date>/pary_<skrzyzowania|lacznie|trasy>_white[_gps].png
 ..._bez_linii = the two circle maps without the junctions where tram lines cross, join or split (grey rings there); same circle sizes.
+..._kolory = both kinds on one map in two colours: tram crossings blue, all other junctions red; only the size shows the value.
 Also prints the stretches between tram crossings with the most hours at lights (chains of small waits no circle shows).
 Tone order: streets lighter than the ground, tram lines darker (ground in the middle).
 """
@@ -27,6 +28,7 @@ from tram_lights_map import MAP_AX, VIEW, prepare
 K = 13                                    # circle area, pt^2 per second
 MIN_S, MIN_TRAMS, LABEL_S = 2, 100, {False: 20, True: 30}    # circles: shortest wait drawn, least trams a day, number inside from
 TOP, LW = 70, (2.8, 8.0)                   # line map: s/km where the colour scale ends; line width at 0 and at TOP
+KIND = {True: "#1d5c96", False: "#d10f1f"}  # two-colour maps: tram crossing / other junction
 LABEL_H2 = 5                               # the same without tram crossings
 K_H, MIN_H, LABEL_H = 26, 0.3, 10          # total map: circle area per hour, smallest circle, number inside from (hours a day)
 BEND_M = 120                              # street names follow the track smoothed by this much (gaussian sigma)
@@ -119,23 +121,29 @@ def render(seg, J, near):
             if a not in base:
                 a.remove()
     # 1. intersections
-    def circles(x, y, v, k, vmin, full, legend, ticks, rings=None):
+    def circles(x, y, v, k, vmin, full, legend, ticks, rings=None, kind=None):
         """Circles with area k * v (pt^2), pale -> full red at `full` = where the numbers start; names and legend to match."""
         ok = (x > bd[0]) & (x < bd[2]) & (y > bd[1]) & (y < bd[3]); col = lambda q: ramp((q - vmin) / (full - vmin))
         street_names(ax, 9, w / 576, halo, np.c_[x, y, np.sqrt(k * v) / 2 * w / 576])
         lines(S["edge"], 5.0, 4); lines(S["track"], 3.4, 5)
-        for a, b, q in sorted(zip(x[ok], y[ok], v[ok]), key=lambda z: z[2]):          # biggest on top: numbers stay readable
-            ax.scatter([a], [b], s=k * q, c=[col(q + 0.5)], edgecolors=S["ring"], linewidths=0.8, zorder=7)     # +0.5: 29.5 is shown as 30
+        kd = np.full(len(x), None) if kind is None else kind
+        for a, b, q, t in sorted(zip(x[ok], y[ok], v[ok], kd[ok]), key=lambda z: z[2]):          # biggest on top: numbers stay readable
+            ax.scatter([a], [b], s=k * q, c=[col(q + 0.5) if t is None else KIND[bool(t)]], edgecolors=S["ring"], linewidths=0.8, zorder=7)     # +0.5: 29.5 is shown as 30
             if round(q) >= full:
                 ax.text(a, b, f"{q:.0f}", color="#ffffff", fontsize=min(13, 6 + k * q / K / 7), fontweight=700, ha="center", va="center_baseline",
                         zorder=8)
+        if kind is not None:                                             # colour key: a panel in the empty south-west corner of the map
+            lx.add_patch(plt.Rectangle((0.035, 0.066), 0.405, 0.066, color=S["bg"], ec="none", lw=0))
+            for yk, t, nm in ((0.1145, True, "skrzyżowania linii tramwajowych"), (0.0835, False, "pozostałe skrzyżowania")):
+                lx.scatter([0.06], [yk], s=150, c=KIND[t], edgecolors=S["ring"], linewidths=0.8)
+                lx.text(0.083, yk, nm, fontsize=12.5, fontweight=600, color=S["ink"], va="center")
         if rings is not None:
             ring = dict(s=26, facecolors=S["map"], edgecolors="#7d8388", linewidths=1.3)
             ax.scatter(*rings.T, zorder=6, **ring); lx.scatter([0.615], [0.025], **ring)
             lx.text(0.632, 0.025, "skrzyżowanie linii tramwajowych (pominięte)", fontsize=9, color=S["ink2"], va="center")
         lx.text(0.60, 0.940, legend, fontsize=10.5, color=S["ink2"], va="center")
         for a, q in zip((0.615, 0.705, 0.81), ticks):
-            lx.scatter([a], [0.910], s=k * q, c=[col(q)], edgecolors=S["ring"], linewidths=0.8)
+            lx.scatter([a], [0.910], s=k * q, c=[col(q) if kind is None else "#8b9095"], edgecolors=S["ring"], linewidths=0.8)
             lx.text(a + 0.012 + np.sqrt(k * q) / 2 / 576, 0.910, str(q), fontsize=11, color=S["ink2"], va="center")
     q = J[(J.wait >= MIN_S) & (J.n >= MIN_TRAMS)]
     circles(*(q[c].to_numpy(float) for c in ("x", "y", "wait")), K, MIN_S, LABEL_S[near], "średni postój tramwaju, sekundy", (5, 20, 40))
@@ -144,11 +152,15 @@ def render(seg, J, near):
     if near:
         circles(*(q0[c].to_numpy(float) for c in ("x", "y", "wait")), K, MIN_S, LABEL_S[near], "średni postój tramwaju, sekundy", (5, 20, 40), rg)
         save("skrzyzowania_bez_linii", "Czas na światłach\npoza skrzyżowaniami linii")
+        circles(*(q[c].to_numpy(float) for c in ("x", "y", "wait")), K, MIN_S, LABEL_S[near], "średni postój tramwaju, sekundy", (5, 20, 40), kind=q.cross.to_numpy())
+        save("skrzyzowania_kolory", "Czas na światłach\nna skrzyżowaniach")
     # 1b. the same junctions, all trams of the day together: tram_h of movements_<date>.csv = the hours quoted in the post
     if near:
         q = pd.read_csv(C.OUT / f"movements_{C.DATE}.csv").groupby("j").agg(x=("x", "first"), y=("y", "first"), h=("tram_h", "sum")); q = q[(q.h >= MIN_H) & q.index.isin(J.attrs["lit"])]
         circles(*(q[c].to_numpy(float) for c in ("x", "y", "h")), K_H, MIN_H, LABEL_H, "wszystkie tramwaje, godziny na dobę", (1, 5, 20))
         save("lacznie", "Łączny czas na światłach\nna skrzyżowaniach")
+        circles(*(q[c].to_numpy(float) for c in ("x", "y", "h")), K_H, MIN_H, LABEL_H2, "wszystkie tramwaje, godziny na dobę", (1, 5, 20), kind=q.index.isin(J.attrs["cross"]))
+        save("lacznie_kolory", "Łączny czas na światłach\nna skrzyżowaniach")
         q = q[~q.index.isin(J.attrs["cross"])]
         circles(*(q[c].to_numpy(float) for c in ("x", "y", "h")), K_H, MIN_H, LABEL_H2, "wszystkie tramwaje, godziny na dobę", (1, 5, 20), rg)
         save("lacznie_bez_linii", "Łączny czas na światłach\npoza skrzyżowaniami linii")
