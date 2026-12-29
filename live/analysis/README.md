@@ -607,6 +607,10 @@ per map: circles = average wait per tram at each junction, lines = seconds per k
 - Split: tram crossings 344 h a day (72 lights), elsewhere 297 h (293 lights). The script prints the worst stretches between crossings.
   Marszalkowska Centrum - Pl. Zbawiciela 19 h, 69 s per tram on 1.1 km, 4 of 19 h estimated; on to Goworka 16 h, 39 s. Together 35 h, 108 s:
   more than any single junction. Wawelska x Grojecka (18 h) is almost all (15.7 h) estimated platform wait.
+- **Hours -> trips of line 16 (29.12):** one full trip Piaski - Wilanow = 1.3 h of a tram (timetable 57-59 min + break; start to start
+  75 min on average). Marszalkowska (Pl. Bankowy - Pl. Unii) without tram crossings: 39 h a day (25 h of it GPS, the rest estimated), 126 s per
+  tram = ~30 trips (~20 from the GPS part). Targowa only 5 h = ~4 trips: 37 h there are at tram crossings. All non-crossing lights 297 h =
+  ~230 trips, but more than half (161 h) estimated. UPPER LIMIT: assumes no waiting at all; real priority gives less.
 - Whole day here vs 7-9 h towards the centre in the race, so numbers differ (Dickensa 31 vs 51 s).
 
 **What works for trams (24.12, `tram_fast_maps.py`):** `TA_DATE=20261209 py -3.11 tram_fast_maps.py [--maps zielone,tempo] [--stats]`

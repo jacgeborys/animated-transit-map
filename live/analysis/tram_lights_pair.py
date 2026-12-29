@@ -29,6 +29,7 @@ K = 13                                    # circle area, pt^2 per second
 MIN_S, MIN_TRAMS, LABEL_S = 2, 100, {False: 20, True: 30}    # circles: shortest wait drawn, least trams a day, number inside from
 TOP, LW = 70, (2.8, 8.0)                   # line map: s/km where the colour scale ends; line width at 0 and at TOP
 KIND = {True: "#1d5c96", False: "#d10f1f"}  # two-colour maps: tram crossing / other junction
+ALPHA = 0.78                               # ... fill of their circles (rim and numbers stay solid)
 LABEL_H2 = 5                               # the same without tram crossings
 K_H, MIN_H, LABEL_H = 26, 0.3, 10          # total map: circle area per hour, smallest circle, number inside from (hours a day)
 BEND_M = 120                              # street names follow the track smoothed by this much (gaussian sigma)
@@ -128,14 +129,14 @@ def render(seg, J, near):
         lines(S["edge"], 5.0, 4); lines(S["track"], 3.4, 5)
         kd = np.full(len(x), None) if kind is None else kind
         for a, b, q, t in sorted(zip(x[ok], y[ok], v[ok], kd[ok]), key=lambda z: z[2]):          # biggest on top: numbers stay readable
-            ax.scatter([a], [b], s=k * q, c=[col(q + 0.5) if t is None else KIND[bool(t)]], edgecolors=S["ring"], linewidths=0.8, zorder=7)     # +0.5: 29.5 is shown as 30
+            ax.scatter([a], [b], s=k * q, c=[col(q + 0.5) if t is None else (*to_rgb(KIND[bool(t)]), ALPHA)], edgecolors=S["ring"], linewidths=0.8, zorder=7)     # +0.5: 29.5 is shown as 30
             if round(q) >= full:
                 ax.text(a, b, f"{q:.0f}", color="#ffffff", fontsize=min(13, 6 + k * q / K / 7), fontweight=700, ha="center", va="center_baseline",
                         zorder=8)
         if kind is not None:                                             # colour key: a panel in the empty south-west corner of the map
             lx.add_patch(plt.Rectangle((0.035, 0.066), 0.405, 0.066, color=S["bg"], ec="none", lw=0))
             for yk, t, nm in ((0.1145, True, "skrzyżowania linii tramwajowych"), (0.0835, False, "pozostałe skrzyżowania")):
-                lx.scatter([0.06], [yk], s=150, c=KIND[t], edgecolors=S["ring"], linewidths=0.8)
+                lx.scatter([0.06], [yk], s=150, c=[(*to_rgb(KIND[t]), ALPHA)], edgecolors=S["ring"], linewidths=0.8)
                 lx.text(0.083, yk, nm, fontsize=12.5, fontweight=600, color=S["ink"], va="center")
         if rings is not None:
             ring = dict(s=26, facecolors=S["map"], edgecolors="#7d8388", linewidths=1.3)
@@ -143,7 +144,7 @@ def render(seg, J, near):
             lx.text(0.632, 0.025, "skrzyżowanie linii tramwajowych (pominięte)", fontsize=9, color=S["ink2"], va="center")
         lx.text(0.60, 0.940, legend, fontsize=10.5, color=S["ink2"], va="center")
         for a, q in zip((0.615, 0.705, 0.81), ticks):
-            lx.scatter([a], [0.910], s=k * q, c=[col(q) if kind is None else "#8b9095"], edgecolors=S["ring"], linewidths=0.8)
+            lx.scatter([a], [0.910], s=k * q, c=[col(q) if kind is None else (*to_rgb("#7d8388"), ALPHA)], edgecolors=S["ring"], linewidths=0.8)
             lx.text(a + 0.012 + np.sqrt(k * q) / 2 / 576, 0.910, str(q), fontsize=11, color=S["ink2"], va="center")
     q = J[(J.wait >= MIN_S) & (J.n >= MIN_TRAMS)]
     circles(*(q[c].to_numpy(float) for c in ("x", "y", "wait")), K, MIN_S, LABEL_S[near], "średni postój tramwaju, sekundy", (5, 20, 40))
