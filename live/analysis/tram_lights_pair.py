@@ -5,6 +5,8 @@ lines (seconds at the lights per tram and km, smooth along the track, colour + w
 estimated wait for green at near-side platforms, as in tram_race.py. --gps = the first part only (files ..._gps.png; 44 % less).
     TA_DATE=20261209 py -3.11 tram_lights_pair.py [--gps]
         -> _output/tram/png/<date>/pary_<skrzyzowania|lacznie|trasy>_white[_gps].png
+..._bez_linii = the two circle maps without the junctions where tram lines cross, join or split (grey rings there); same circle sizes.
+Also prints the stretches between tram crossings with the most hours at lights (chains of small waits no circle shows).
 Tone order: streets lighter than the ground, tram lines darker (ground in the middle).
 """
 import argparse, sys
@@ -25,6 +27,7 @@ from tram_lights_map import MAP_AX, VIEW, prepare
 K = 13                                    # circle area, pt^2 per second
 MIN_S, MIN_TRAMS, LABEL_S = 2, 100, {False: 20, True: 30}    # circles: shortest wait drawn, least trams a day, number inside from
 TOP, LW = 70, (2.8, 8.0)                   # line map: s/km where the colour scale ends; line width at 0 and at TOP
+LABEL_H2 = 5                               # the same without tram crossings
 K_H, MIN_H, LABEL_H = 26, 0.3, 10          # total map: circle area per hour, smallest circle, number inside from (hours a day)
 BEND_M = 120                              # street names follow the track smoothed by this much (gaussian sigma)
 FS = 7.5                                  # street names, pt
@@ -110,12 +113,13 @@ def render(seg, J, near):
     lines = lambda col, lw, z: ax.add_collection(LineCollection(L, colors=col, linewidths=lw, capstyle="round", joinstyle="round", zorder=z))
 
     def save(kind, t):
-        title.set_text(t); C.PNG.mkdir(parents=True, exist_ok=True); fo = C.PNG / f"pary_{kind}_white{'_gps' * (not near)}.png"; fig.savefig(fo, facecolor=S["bg"]); out.append(str(fo))
+        title.set_text(t); title.set_fontsize(27); wd = title.get_window_extent(fig.canvas.get_renderer()).width / fig.bbox.width
+        title.set_fontsize(27 * min(1, 0.535 / wd)); C.PNG.mkdir(parents=True, exist_ok=True); fo = C.PNG / f"pary_{kind}_white{'_gps' * (not near)}.png"; fig.savefig(fo, facecolor=S["bg"]); out.append(str(fo))
         for a in [*ax.get_children(), *lx.get_children()]:
             if a not in base:
                 a.remove()
     # 1. intersections
-    def circles(x, y, v, k, vmin, full, legend, ticks):
+    def circles(x, y, v, k, vmin, full, legend, ticks, rings=None):
         """Circles with area k * v (pt^2), pale -> full red at `full` = where the numbers start; names and legend to match."""
         ok = (x > bd[0]) & (x < bd[2]) & (y > bd[1]) & (y < bd[3]); col = lambda q: ramp((q - vmin) / (full - vmin))
         street_names(ax, 9, w / 576, halo, np.c_[x, y, np.sqrt(k * v) / 2 * w / 576])
@@ -125,6 +129,10 @@ def render(seg, J, near):
             if round(q) >= full:
                 ax.text(a, b, f"{q:.0f}", color="#ffffff", fontsize=min(13, 6 + k * q / K / 7), fontweight=700, ha="center", va="center_baseline",
                         zorder=8)
+        if rings is not None:
+            ring = dict(s=26, facecolors=S["map"], edgecolors="#7d8388", linewidths=1.3)
+            ax.scatter(*rings.T, zorder=6, **ring); lx.scatter([0.615], [0.025], **ring)
+            lx.text(0.632, 0.025, "skrzyżowanie linii tramwajowych (pominięte)", fontsize=9, color=S["ink2"], va="center")
         lx.text(0.60, 0.940, legend, fontsize=10.5, color=S["ink2"], va="center")
         for a, q in zip((0.615, 0.705, 0.81), ticks):
             lx.scatter([a], [0.910], s=k * q, c=[col(q)], edgecolors=S["ring"], linewidths=0.8)
@@ -132,11 +140,18 @@ def render(seg, J, near):
     q = J[(J.wait >= MIN_S) & (J.n >= MIN_TRAMS)]
     circles(*(q[c].to_numpy(float) for c in ("x", "y", "wait")), K, MIN_S, LABEL_S[near], "średni postój tramwaju, sekundy", (5, 20, 40))
     save("skrzyzowania", "Czas na światłach\nna skrzyżowaniach")
+    q0 = q[~q.cross]; rg = q.loc[q.cross, ["x", "y"]].to_numpy(float)
+    if near:
+        circles(*(q0[c].to_numpy(float) for c in ("x", "y", "wait")), K, MIN_S, LABEL_S[near], "średni postój tramwaju, sekundy", (5, 20, 40), rg)
+        save("skrzyzowania_bez_linii", "Czas na światłach\npoza skrzyżowaniami linii")
     # 1b. the same junctions, all trams of the day together: tram_h of movements_<date>.csv = the hours quoted in the post
     if near:
         q = pd.read_csv(C.OUT / f"movements_{C.DATE}.csv").groupby("j").agg(x=("x", "first"), y=("y", "first"), h=("tram_h", "sum")); q = q[(q.h >= MIN_H) & q.index.isin(J.attrs["lit"])]
         circles(*(q[c].to_numpy(float) for c in ("x", "y", "h")), K_H, MIN_H, LABEL_H, "wszystkie tramwaje, godziny na dobę", (1, 5, 20))
         save("lacznie", "Łączny czas na światłach\nna skrzyżowaniach")
+        q = q[~q.index.isin(J.attrs["cross"])]
+        circles(*(q[c].to_numpy(float) for c in ("x", "y", "h")), K_H, MIN_H, LABEL_H2, "wszystkie tramwaje, godziny na dobę", (1, 5, 20), rg)
+        save("lacznie_bez_linii", "Łączny czas na światłach\npoza skrzyżowaniami linii")
     # 2. routes
     street_names(ax, 11, w / 576, halo)
     P2 = np.concatenate([np.stack([q["xy"][:-1], q["xy"][1:]], 1) for q in seg])           # one little piece per 10 m of track
@@ -154,11 +169,27 @@ def render(seg, J, near):
     return out
 
 
+def stretches(J):
+    """Hours at lights per stretch between tram crossings (crossings themselves left out). s = seconds per tram over the whole stretch."""
+    from scipy.spatial import cKDTree
+    m = pd.read_csv(C.OUT / f"movements_{C.DATE}.csv"); m = m[m.j.isin(J.attrs["lit"])]; m["est"] = m.plat_wait_s * m.trams / 3600
+    q = m.groupby("j").agg(name=("name", "first"), x=("x", "first"), y=("y", "first"), h=("tram_h", "sum"), est=("est", "sum"), trams=("trams", "sum"))
+    cr = q.index.isin(J.attrs["cross"]); print(f"at tram crossings {q.h[cr].sum():.0f} h ({cr.sum()} lights), elsewhere {q.h[~cr].sum():.0f} h ({(~cr).sum()})")
+    q = q[~cr].copy(); q["s"] = q.h * 3600 / q.trams; E = J.attrs["edges"]
+    D = np.array([cKDTree(e).query(q[["x", "y"]].to_numpy())[0] for e in E]); q["edge"] = D.argmin(0); q = q[D.min(0) < 60]
+    g = q.groupby("edge").agg(h=("h", "sum"), est=("est", "sum"), s=("s", "sum"), lights=("h", "size"), trams=("trams", "median"),
+                              top=("h", lambda v: " + ".join(q.name[v.nlargest(3).index])))
+    g.insert(4, "km", [np.hypot(*np.diff(E[i], axis=0).T).sum() / 1000 for i in g.index])
+    print(g.nlargest(14, "h").round(1).to_string(index=False))
+
+
 def main():
     a = argparse.ArgumentParser(); a.add_argument("--gps", action="store_true"); a = a.parse_args(); a.near = not a.gps
     seg, J, _, _ = prepare(near=a.near)
     print("s/km p50/75/90/95:", np.nanpercentile([q["v"] for q in seg], [50, 75, 90, 95]).round())
     print(J[J.n >= MIN_TRAMS].sort_values("wait", ascending=False).head(12)[["name", "n", "wait"]].round(0).to_string())
+    if a.near:
+        stretches(J)
     print(*render(seg, J, a.near), sep="\n")
 
 

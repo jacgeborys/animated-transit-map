@@ -25,6 +25,8 @@ LIT_M = 80                 # a junction counts only with a real light on the tra
 TERM = 400                 # m at both ends of a trip left out
 MIN_TRIPS = 15             # shapes with fewer trips a day (depot runs) are not used
 NODE_M = 250               # branching points closer than this = one node
+ARM_M = 100                # tram crossing = tracks leave the junction in >= 3 directions this far from its centre ...
+ARM_SHARE = 0.02           # ... each used by at least this share of the trams
 GROUP_M = 130              # signal groups closer than this = one junction
 PART_M = 1700              # longer stretches are cut into equal parts of about this length
 SMOOTH_M = 300             # smooth profile: gaussian sigma along the track
@@ -62,6 +64,27 @@ def merge(xy, r):
     """Greedy single-linkage groups of points closer than r -> label per point."""
     from scipy.cluster.hierarchy import fcluster, linkage
     return fcluster(linkage(xy, "average"), r, "distance") if len(xy) > 1 else np.ones(len(xy), int)
+
+
+def tram_crossings(mv, G, n):
+    """Junction groups where tram lines cross, join or split: >= 3 track directions ARM_M away from any lights of the group."""
+    from scipy.spatial import cKDTree
+    T = {s: (cKDTree(g[["x", "y"]].to_numpy()), g[["x", "y"]].to_numpy()) for s, g in G.items()}; r = ARM_M // 10; out = set()
+    for q in mv.itertuples():
+        a, w = [], []
+        for s, (t, xy) in T.items():
+            d, k = t.query([q.x, q.y])
+            if d < 45:
+                for z in (k - r, k + r):
+                    if 0 <= z < len(xy):
+                        a.append(np.degrees(np.arctan2(*(xy[z] - [q.x, q.y]))) % 360); w.append(n[s])
+        if not a:
+            continue
+        o = np.argsort(a); a, w = np.array(a)[o], np.array(w, float)[o]; gap = np.diff(np.r_[a, a[0] + 360]) > 35
+        lab = np.r_[0, np.cumsum(gap)[:-1]]; lab[lab == lab[-1]] = lab[-1] if gap[-1] else 0
+        if (np.bincount(lab, w) >= ARM_SHARE * w.sum()).sum() >= 3 and len(set(lab)) >= 3:
+            out.add(q.grp)
+    return out
 
 
 def prepare(near=True):
@@ -179,6 +202,7 @@ def prepare(near=True):
                 if c1 > c0:
                     var["T"][z] += n[s] * max(c1 - c0, MIN_KM * 1000 if ln < MIN_KM * 1000 else 0) / 1000
                     var["L"][z] += W[(W[:, 0] > c0) & (W[:, 0] <= c1), 1].sum()
+    edges = [v["best"][1] for q in S.values() for v in q]                 # whole stretches from one branching point to the next
     seg = []
     for v in (v for q in S.values() for v in q):
         xy = v["best"][1]; cut = np.linspace(0, len(xy) - 1, v["parts"] + 1).round().astype(int)
@@ -212,6 +236,8 @@ def prepare(near=True):
     print(f"{len(G)} shapes, {len(nodes)} nodes, {len(seg)} stretches; at lights {sum(jl.values()) / 3600:.0f} tram-h; "
           f"standing with no light ahead, left out: {dropped / 3600:.0f} tram-h")
     J.attrs["lit"] = sorted(int(j) for j in mv.index[mv.lit])          # junctions (j) with a light
+    cr = tram_crossings(mv, G, n) | set(mv.grp[nT.query(mv[["x", "y"]].to_numpy())[0] < ARM_M]); J["cross"] = J.index.isin(cr)
+    J.attrs["cross"] = sorted(int(j) for j in mv.index[mv.grp.isin(cr)]); J.attrs["edges"] = edges
     return seg, J, R, nodes
 
 

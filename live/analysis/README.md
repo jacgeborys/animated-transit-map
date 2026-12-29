@@ -572,7 +572,7 @@ tram_lights_map.py [--pal ember,focus,cream,teal] [--stats]` (~25 s) -> `_output
   Broniewskiego 53 s, Al. Wilanowska x Al. Rzeczypospolitej 52 s (southbound stop Sobieskiego: median dwell 90 s whether the
   tram is early or late -> lights, not timetable holding), Grójecka x Banacha 46, Wawelska x Grójecka 45.
 
-**Map pair "Czas na światłach" (28.12, `tram_lights_pair.py`):** `TA_DATE=20261209 py -3.11 tram_lights_pair.py [--gps]` (~15 s) -> `_output/tram/png/<date>/pary_<skrzyzowania|lacznie|trasy>_white[_gps].png`. One message
+**Map pair "Czas na światłach" (28.12, `tram_lights_pair.py`):** `TA_DATE=20261209 py -3.11 tram_lights_pair.py [--gps]` (~15 s) -> `_output/tram/png/<date>/pary_<skrzyzowania[_bez_linii]|lacznie[_bez_linii]|trasy>_white[_gps].png`. One message
 per map: circles = average wait per tram at each junction, lines = seconds per km.
 - Counts ALL waiting at lights incl. the near-side platform estimate, like the race. `--gps` = standing before the lights only: 44 % of
   the time is gone (577 -> 323 tram-h), Wawelska / Dickensa nearly vanish. These two maps replace
@@ -598,6 +598,13 @@ per map: circles = average wait per tram at each junction, lines = seconds per k
   The other big ones left out were checked by the user (29.12) and are right: Pl. Zbawiciela, Pl. Politechniki, Rakowiecka, Marynarska,
   Starzynskiego x Most Gdanski, Annopol, Targowa x 11 Listopada have no tram lights; trams have priority, slow down, sometimes let a car pass.
   Race: 1 s less at lights per street, times unchanged. NOT filtered yet: `movements_<date>.csv` itself and the older analyses / maps.
+- **`..._bez_linii` (29.12, after colleagues' comments: priority is harder where tram lines cross):** the two circle maps without junctions
+  where tram lines cross, join or split (`tram_crossings()` in `tram_lights_map.py`: tracks leave in >= 3 directions 100 m away, or lights
+  < 100 m from a branching point). They stay as grey rings. Circle sizes as on the full maps; on the hours map numbers start at 5 h, not 10.
+  Never word it as "where priority is possible": that was not checked. Lost time is not the same as time that can be saved.
+- Split: tram crossings 344 h a day (72 lights), elsewhere 297 h (293 lights). The script prints the worst stretches between crossings.
+  Marszalkowska Centrum - Pl. Zbawiciela 19 h, 69 s per tram on 1.1 km, 4 of 19 h estimated; on to Goworka 16 h, 39 s. Together 35 h, 108 s:
+  more than any single junction. Wawelska x Grojecka (18 h) is almost all (15.7 h) estimated platform wait.
 - Whole day here vs 7-9 h towards the centre in the race, so numbers differ (Dickensa 31 vs 51 s).
 
 **What works for trams (24.12, `tram_fast_maps.py`):** `TA_DATE=20261209 py -3.11 tram_fast_maps.py [--maps zielone,tempo] [--stats]`
