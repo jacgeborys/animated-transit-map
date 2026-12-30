@@ -559,6 +559,13 @@ of the big junction before them.
   It is a variable font and matplotlib sees only its default weight, so `bahnschrift()` cuts static weights into `_cache/fonts`
   (Microsoft font, never commit). National Geographic's own font is Geograph (Klim, paid).
 
+**Four-way race to Centrum (31.12, `tram_race_centrum.py`, STILL ONLY so far):** `TA_DATE=20261209 py -3.11 tram_race_centrum.py [--stats] [--hours 7-20]`
+-> `_output/tram/anim/wyscig_centrum_still_<date>.png` (mid-race | finish). 3.5 km from each side on one north-up map; calculation, map and look from `tram_race.py`.
+- 9.12, 7-20 h: east (Most Poniatowskiego, lines 7 22 24 25) 9:23, north (18) 13:07, south (4 16 18) 13:50, west (22, Wola) 15:25.
+- Line 4 from the north starts across the river (W-Z route), so 18 is the north lane. Line 4 alone N vs S was the first idea.
+- Next: rerun with January 2027 data (user: trams on the Most Poniatowskiego overpass now run faster), then the video.
+  A new day needs its positions file and the whole match pipeline; check the shape_ids in `LANES`, they change with the timetable.
+
 **Static city map "Gdzie tramwaje stoją na światłach" (23.12, `tram_lights_map.py`):** `TA_DATE=20261209 py -3.11
 tram_lights_map.py [--pal ember,focus,cream,teal] [--stats]` (~25 s) -> `_output/tram/png/<date>/swiatla_odcinki_<palette>.png`. Companion of the race.
 - Lines: network cut where tracks branch (long stretches into ~1.7 km parts), one solid colour each = seconds at lights per
