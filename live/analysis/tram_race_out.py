@@ -81,7 +81,9 @@ def figure(lanes, base, im, mid, label):
     ax.set_xlim(0, 1); ax.set_ylim(0, 1)
     for y in MY:
         ax.plot([-0.02, 1.02], [y, y], color="#5d5c58", lw=1.1, zorder=1.2)
-    T(0.045, 0.980, "Ucieczka z Centrum:\n10 minut tramwajem", fontsize=26, fontweight=800, va="top", linespacing=1.05)
+    T(0.045, 0.974, "Wyścigi tramwajów", fontsize=15, fontweight=700, color=R.RED)              # series name, episode, rule
+    T(0.045, 0.941, "Wielka ucieczka z Centrum", fontsize=29, fontweight=800)
+    T(0.045, 0.906, "w 10 minut", fontsize=15, fontweight=700)
     clock = R.slots(fig, ax, "00:00", 0.955, 0.950, True, dict(fontsize=34, fontweight=800, color=R.INK, va="center", zorder=9))
     T(0.955, 0.908, label, fontsize=10.5, color=R.INK2, ha="right")
     GR = np.arange(0, SHOW + 1500, 10.0)
