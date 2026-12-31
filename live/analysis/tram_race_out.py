@@ -1,5 +1,5 @@
 """
-"Escape" from Centrum: four average trams leave the stop Centrum together (east, north, south, west); how far do they get
+"Escape" from Centrum: four average trams leave the lights at Centrum together (east, north, south, west); how far do they get
 in 10 minutes? The mirror of tram_race_centrum.py; averages and map come from tram_race.py.
     TA_DATE=20261209 py -3.11 tram_race_out.py [--still] [--stats] [--hours 7-20]
     -> _output/tram/anim/ucieczka_<date>.mp4  |  --still: ucieczka_still_<date>.png (half time | end)
@@ -16,12 +16,14 @@ import tram_race_centrum as RC          # sets START_TOL and LIGHT_STOPS (Hoża)
 import ta_config as C
 
 T_END = 600                     # s raced
-OFF = 30                        # m: the clock starts when the tram is this far past the stop point = it has left the platform
-SHOW = 3800                     # m of track drawn in every direction, so the shortfall is visible
+OFF = 50                        # m past the stop point = just past the lights at Centrum (trams wait at 10-50 m in all four directions):
+                                # clock and distance start here, so neither the stop nor the first red light counts
+SHOW = 3800                     # m in every direction that set the middle of the map
+LINES = {"Wschód": ["9", "24"], "Północ": ["18"], "Południe": ["4", "16", "18"], "Zachód": ["22", "24"]}     # white tracks: whole lines, to the map edge
 # name, outbound reference shape (GTFS shape_id: check after a timetable change), a stop reached after T_END (sets the lines averaged),
 # clock block: shift from the point reached at T_END (figure), align
-LANES = [("Wschód", "0:19", "Kinowa", (0.03, 0.140, "right")), ("Północ", "0:233", "Park Traugutta", (-0.04, 0.030, "right")),
-         ("Południe", "0:232", "Dworkowa", (-0.04, 0.030, "right")), ("Zachód", "0:190", "Muzeum Powstania Warszawskiego", (-0.140, -0.105, "left"))]
+LANES = [("Wschód", "0:19", "Kinowa", (0.03, 0.140, "right")), ("Północ", "0:233", "Park Traugutta", (0.218, 0.047, "left")),
+         ("Południe", "0:232", "Dworkowa", (-0.04, 0.030, "right")), ("Zachód", "0:190", "Muzeum Powstania Warszawskiego", (-0.125, -0.132, "left"))]
 RC.M_H = 9000                   # metres per figure height
 K = 9                           # circle area, pt^2 per second
 # stop names: x, y shift (figure), align. Horizontal on purpose: perpendicular to the track was tried, near-vertical and colliding on Al. Jerozolimskie
@@ -41,10 +43,36 @@ def lane(args):
         r = R.load(hours)[0]
     assert r["T"] > T_END, f"{name}: {last} is reached before the end"
     r["reach"] = float(np.interp(T_END, r["ts"], r["ms"]))
-    return r, b.getvalue() + f"    >> {name}: {r['reach'] + OFF:.0f} m from the stop after {T_END} s\n"
+    return r, b.getvalue() + f"    >> {name}: {r['reach']:.0f} m from the lights at Centrum after {T_END} s\n"
 
 
-def figure(lanes, im, mid, label):
+def whole_lines(lanes):
+    """White base tracks: the full outbound route of every compared line; pieces already drawn by another line are left out."""
+    from scipy.spatial import cKDTree
+    ob = pd.read_parquet(C.CACHE / f"trips_obs_{C.DATE}.parquet", columns=["trip_id", "shape_id", "route_id"])
+    pa = pd.read_parquet(C.CACHE / f"passages_{C.DATE}.parquet", columns=["trip_id", "stop_name", "m"])
+    ce = pa[pa.stop_name == "Centrum"].merge(ob, on="trip_id")
+    ns = pd.read_parquet(C.CACHE / f"net_samples_{C.DATE}.parquet", columns=["shape_id", "m", "x", "y"])
+    out, seen = [], np.empty((0, 2))
+    for r, (name, *_) in zip(lanes, LANES):
+        p = [np.interp(1000, r["gm"], r["gxy"][:, k]) for k in (0, 1)]           # 1 km out: tells the direction of a shape
+        for line in LINES[name]:
+            q = ce[ce.route_id == line]
+            for sh in q.shape_id.value_counts().index:
+                m0 = q[q.shape_id == sh].m.iloc[0]; g = ns[(ns.shape_id == sh) & (ns.m >= m0)].sort_values("m")
+                if len(g) < 100 or np.hypot(np.interp(m0 + 1000 + OFF, g.m, g.x) - p[0], np.interp(m0 + 1000 + OFF, g.m, g.y) - p[1]) > 60:
+                    continue
+                xy = g[["x", "y"]].to_numpy(float)
+                new = cKDTree(seen).query(xy)[0] > 12 if len(seen) else np.ones(len(xy), bool)
+                cut = np.flatnonzero(np.diff(np.r_[False, new, False].astype(int)))
+                out += [xy[max(a - 1, 0):b + 1] for a, b in zip(cut[::2], cut[1::2]) if b - a >= 4]
+                seen = np.vstack([seen, xy]); print(f"{name} {line}: shape {sh}, {g.m.max() - m0:.0f} m, new {new.sum() * 10} m"); break
+            else:
+                raise SystemExit(f"no outbound shape for line {line} {name}")
+    return out
+
+
+def figure(lanes, base, im, mid, label):
     fig = plt.figure(figsize=(8, 10), dpi=135, facecolor=R.BG)
     ax = fig.add_axes([0, 0, 1, 1]); ax.axis("off"); MY = RC.MAP_Y
     T = lambda x, y, s, **k: ax.text(x, y, s, **{**dict(color=R.INK, va="center", zorder=9), **k})
@@ -56,15 +84,19 @@ def figure(lanes, im, mid, label):
     T(0.045, 0.980, "Ucieczka z Centrum:\n10 minut tramwajem", fontsize=26, fontweight=800, va="top", linespacing=1.05)
     clock = R.slots(fig, ax, "00:00", 0.955, 0.950, True, dict(fontsize=34, fontweight=800, color=R.INK, va="center", zorder=9))
     T(0.955, 0.908, label, fontsize=10.5, color=R.INK2, ha="right")
-    GR = np.arange(-OFF, SHOW - OFF + 1, 10.0)
+    GR = np.arange(0, SHOW + 1500, 10.0)
     dyn, zero = [], []
+    clip = plt.Rectangle((-0.05, MY[0]), 1.1, MY[1] - MY[0], transform=ax.transData)
+    for q in base:
+        qx, qy = 0.5 + (q[:, 0] - mid[0]) / (RC.M_H * 0.8), sum(MY) / 2 + (q[:, 1] - mid[1]) / RC.M_H
+        for d, col, al, lw, z in ((0.0012, "#000000", 0.05, 12, 1.5), (0.0012, "#000000", 0.06, 10, 1.5), (0.0012, "#000000", 0.08, 8.5, 1.5),
+                                  (0, R.TRACK, 1, 6.5, 2)):
+            ax.plot(qx + d, qy - d, color=col, alpha=al, lw=lw, solid_capstyle="round", solid_joinstyle="round", zorder=z)[0].set_clip_path(clip)
+    ax.set_xlim(0, 1); ax.set_ylim(0, 1)
     for r, (name, _, _, (bx, by, ha)) in zip(lanes, LANES):
         px, py = 0.5 + (r["gxy"][:, 0] - mid[0]) / (RC.M_H * 0.8), sum(MY) / 2 + (r["gxy"][:, 1] - mid[1]) / RC.M_H
         at = lambda m, px=px, py=py, g=r["gm"]: (np.interp(m, g, px), np.interp(m, g, py))
-        for lw, al in ((12, 0.05), (10, 0.06), (8.5, 0.08)):
-            qx, qy = at(GR); ax.plot(qx + 0.0012, qy - 0.0012, color="#000000", alpha=al, lw=lw, solid_capstyle="round", zorder=1.5)
-        ax.plot(*at(GR), color=R.TRACK, lw=6.5, solid_capstyle="round", solid_joinstyle="round", zorder=2)
-        named = set(); zero.append(at(-OFF))
+        named = set(); zero.append(at(0))
         for n, m in r["stops"]:
             if n in named or m > r["reach"] + 60:
                 continue
@@ -104,14 +136,11 @@ def figure(lanes, im, mid, label):
             for e, _ in dots:
                 el = min(max(t - e[1], 0), e[2] + e[3]); sec.append([min(el, e[2]), max(el - e[2], 0)])
             red = sum(q for _, q in sec)
-            for i, (e, _) in enumerate(dots):              # short waits right at the start overlap in all four lanes: counted, not drawn
-                if e[0] < 60 and e[3] < 10:
-                    sec[i] = [0, 0]
             for i, j in host.items():
                 sec[j][1] += sec[i][1]; sec[i] = [0, 0]
             for (_, (s_red, s_wh)), (w, q) in zip(dots, sec):
                 s_wh.set_sizes([K * w]); s_red.set_sizes([K * (q + w) if q else 0])
-            km(f"{(m + OFF) / 1000:.1f} km".replace(".", ",")); lost(f"na światłach {R.mmss(red)}")
+            km(f"{m / 1000:.1f} km".replace(".", ",")); lost(f"na światłach {R.mmss(red)}")
     moving = [*light, *clock.arts]
     for _, _, done, dots, _, head, km, lost, rings in dyn:
         moving += [done, head, *rings, *km.arts, *lost.arts, *(q for d in dots for q in d[1])]
@@ -130,10 +159,10 @@ def main():
     t0 = time.time(); hours = tuple(map(int, a.hours.split("-")))
     src = [*(C.CACHE / f"{n}_{C.DATE}.parquet" for n in ("net_samples", "trips_obs", "intervals", "nearside_runs", "passages")),
            C.OUT / f"movements_{C.DATE}.csv", R.__file__, C.__file__]
-    key = ([q[:3] for q in LANES], T_END, OFF, SHOW, R.START_TOL, R.LIGHT_STOPS, hours, RC.MAP_Y, RC.M_H, [os.path.getmtime(q) for q in src])
+    key = ([q[:3] for q in LANES], LINES, T_END, OFF, SHOW, R.START_TOL, R.LIGHT_STOPS, hours, RC.MAP_Y, RC.M_H, [os.path.getmtime(q) for q in src])
     pk = C.CACHE / f"race_out_{C.DATE}.pkl"; old = pickle.loads(pk.read_bytes()) if pk.exists() else (None,)
     if old[0] == key and not a.stats:
-        _, lanes, mid, im = old
+        _, lanes, base, mid, im = old
     else:
         n = int(np.clip((psutil.virtual_memory().available / 2**30 - 4) // 2, 1, len(LANES)))      # ~2 GB each, 4 GB stay free
         with ProcessPoolExecutor(n) as ex:
@@ -142,9 +171,10 @@ def main():
         if a.stats:
             return
         q = np.vstack([r["gxy"][(r["gm"] >= -OFF) & (r["gm"] <= SHOW)] for r in lanes]); mid = (q.min(0) + q.max(0)) / 2
-        im = RC.city(mid); pk.write_bytes(pickle.dumps((key, lanes, mid, im)))
+        im = RC.city(mid); base = whole_lines(lanes)
+        pk.write_bytes(pickle.dumps((key, lanes, base, mid, im)))
     d = f"{int(C.DATE[6:])}.{int(C.DATE[4:6])}.{C.DATE[:4]}"
-    fa = (lanes, im, mid, f"średni przejazd, {d}, " + "–".join(f"{h}:00" for h in hours))
+    fa = (lanes, base, im, mid, f"średni przejazd, {d}, " + "–".join(f"{h}:00" for h in hours))
     if not a.still:
         ts = np.arange(-round((R.RED_S + R.AMBER_S) * R.FPS) * R.SPEED / R.FPS, T_END + R.HOLD_S * R.SPEED, R.SPEED / R.FPS)
         n = int(np.clip((psutil.virtual_memory().available / 2**30 - 4) // 0.6, 1, min(8, (os.cpu_count() or 4) // 2)))

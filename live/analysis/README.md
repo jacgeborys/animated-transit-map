@@ -572,11 +572,13 @@ of the big junction before them.
   A new day needs its positions file and the whole match pipeline; check the shape_ids in `LANES`, they change with the timetable.
 
 **"Escape" from Centrum (31.12, `tram_race_out.py`):** `TA_DATE=20261209 py -3.11 tram_race_out.py [--still] [--stats] [--hours 7-20]` -> `_output/tram/anim/ucieczka_<date>.mp4` (25 s, 30x, traffic light start) / `ucieczka_still_<date>.png`.
-Four average trams leave the stop Centrum together; how far in 10 minutes. The user wants the stress on Marszałkowska / Puławska and no Sobieskiego again.
-- 9.12, 7-20 h: east (9 24) 3.8 km, north (18) 2.9, west (22 24) 2.4, south (4 16 18) 2.1. Lights 0:37 / 1:48 / 2:24 / 2:46.
+Four average trams leave the lights at Centrum together; how far in 10 minutes. The user wants the stress on Marszałkowska / Puławska and no Sobieskiego again.
+- 9.12, 7-20 h: east (9 24) 3.7 km, north (18) 2.8, west (22 24) 2.5, south (4 16 18) 2.1. Lights 0:39 / 1:46 / 1:59 / 2:48.
 - Why outbound and short: Centrum -> Pl. Unii Lubelskiej is the slowest 2 km of the network (~11 km/h, median of all stretches 18); 3 km 12, 5 km 13 km/h.
 - Hoża southbound: median dwell ~60 s all day, even at 21-23 h, 90 s cycle, lights up to 43 m past the stop -> dwell above 30 s = lights, as northbound.
-- The clock starts 30 m past the stop point (platform left); waiting for green while still at the Centrum platform is not counted.
+- White tracks = the whole routes of all compared lines (`LINES`), cut at the map edge.
+- Start = just past the lights at Centrum (50 m past the stop point; trams wait at 10-50 m in all directions), user's rule: neither the stop
+  nor the first red counts. It was 30 m, which charged the west 26 s.
 
 **Static city map "Gdzie tramwaje stoją na światłach" (23.12, `tram_lights_map.py`):** `TA_DATE=20261209 py -3.11
 tram_lights_map.py [--pal ember,focus,cream,teal] [--stats]` (~25 s) -> `_output/tram/png/<date>/swiatla_odcinki_<palette>.png`. Companion of the race.
