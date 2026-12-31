@@ -1,10 +1,10 @@
 """
 Four-way race of average trams (live GPS) to the stop Centrum: 3 km from the east, north, south and west on ONE map.
 Calculation, map and look come from tram_race.py (average trip, red = lights, white = normal dwell).
-    TA_DATE=20261209 py -3.11 tram_race_centrum.py [--stats] [--hours 7-20]
-    -> _output/tram/anim/wyscig_centrum_still_<date>.png   (mid-race | finish)
+    TA_DATE=20261209 py -3.11 tram_race_centrum.py [--still] [--stats] [--hours 7-20]
+    -> _output/tram/anim/wyscig_centrum_<date>.mp4  |  --still: wyscig_centrum_still_<date>.png (mid-race | finish)
 """
-import argparse, contextlib, io, os, pickle, sys, time
+import argparse, contextlib, io, os, pickle, subprocess, sys, tempfile, time
 from concurrent.futures import ProcessPoolExecutor
 import psutil
 import numpy as np
@@ -18,8 +18,8 @@ R.START_TOL = 25                # 15 and 18 are 20 m apart at the start
 # Hoża: median dwell 30 s at 7-9 h, 60 s at 9-19 h, departures locked to a 90 s cycle, lights just after the platform -> red
 R.LIGHT_STOPS = {"Hoża": 30}
 # name, reference shape (GTFS shape_id: check after a timetable change); clock block: x, y (figure), align
-LANES = [("Wschód", "0:20", (0.955, 0.780, "right")), ("Północ", "0:232", (0.60, 0.835, "left")),
-         ("Południe", "0:233", (0.955, 0.200, "right")), ("Zachód", "0:189", (0.045, 0.760, "left"))]
+LANES = [("Wschód", "0:20", (0.955, 0.780, "right")), ("Północ", "0:232", (0.235, 0.845, "right")),
+         ("Południe", "0:233", (0.955, 0.200, "right")), ("Zachód", "0:189", (0.045, 0.660, "left"))]
 FINISH = "Centrum"
 MAP_Y = (0.045, 0.885)          # map (figure)
 M_H = 7600                      # metres per figure height
@@ -79,8 +79,9 @@ def figure(lanes, im, mid, label):
             (dx, dy, h), (qx, qy) = SIDE1.get((name, n), SIDE[name]), at(m)
             T(qx + dx, qy + dy, SHORT.get(n, n), fontsize=10, fontweight=600, ha=h, linespacing=1.0, **halo)
         done, = ax.plot([], [], color="#2b8d96", lw=4, solid_capstyle="round", solid_joinstyle="round", zorder=3)
+        # the wait that starts last is drawn on top (z grows with its start time, < 1000 s)
         dots = [(e, [ax.scatter(*[[v] for v in at(e[0])], s=0, c=c, linewidths=lw, edgecolors="#ffffff", zorder=z)
-                     for c, lw, z in ((R.RED, 0.7, 7 if e[4] == "light" else 5 + 0.5 * (e[3] >= 1)), ("#ffffff", 0, 5.1 + 0.5 * (e[3] >= 1)))]) for e in sorted(r["ev"], key=lambda e: e[1])]
+                     for c, lw, z in ((R.RED, 0.7, 5 + e[1] / 1000), ("#ffffff", 0, 5.0005 + e[1] / 1000))]) for e in sorted(r["ev"], key=lambda e: e[1])]
         # a short wait at lights right by a stop: no dot of its own, it widens the red ring of the stop
         host = {}
         for i, (e, _) in enumerate(dots):
@@ -92,17 +93,23 @@ def figure(lanes, im, mid, label):
         T(bx, by, name, fontsize=17, fontweight=800, ha=ha, **halo)
         clock = R.slots(fig, ax, "00:00", bx, by - 0.036, right, dict(fontsize=28, fontweight=800, color=R.INK, va="center", zorder=9, **halo))
         lost = R.slots(fig, ax, "na światłach 0:00", bx, by - 0.066, right, dict(fontsize=11.5, fontweight=700, color=R.RED, va="center", zorder=9, **halo))
-        gap = T(bx + (-0.135 if right else 0.135), by - 0.036, "", fontsize=16, fontweight=700, ha=ha, **halo)
-        dyn.append((r, at, done, dots, host, head, clock, lost, gap))
+        gx = bx + (-0.135 if right else 0.135)
+        plus = T(gx - 0.056 if right else gx, by - 0.036, "", fontsize=16, fontweight=700, ha=ha, **halo)
+        gap = R.slots(fig, ax, "0:00", gx if right else gx + 0.018, by - 0.036, right,
+                      dict(fontsize=16, fontweight=700, color=R.INK, va="center", zorder=9, **halo))
+        rings = [ax.scatter([0], [0], s=0, facecolors="none", edgecolors=R.INK, linewidths=2.2, zorder=7) for _ in range(2)]
+        dyn.append((r, at, done, dots, host, head, clock, lost, plus, gap, rings))
     fx, fy = np.mean([d[1](R.L) for d in dyn], axis=0)
     T(fx - 0.022, fy + 0.030, FINISH, fontsize=14, fontweight=800, ha="right", **halo)
     for x, c, t in ((0.055, R.RED, "na światłach"), (0.200, "#ffffff", "na przystanku")):
         ax.scatter([x], [0.022], s=65, c=c, edgecolors="#ffffff", linewidths=0.7, zorder=9); T(x + 0.014, 0.022, t, fontsize=10.5, color=R.INK2)
     T(0.955, 0.022, "Dane: GPS ZTM, OpenStreetMap; czas na światłach częściowo szacowany", fontsize=8, color=R.INK2, ha="right")
     win = min(r["T"] for r in lanes)
+    light, signal = R.traffic_light(ax)
 
     def draw(t):
-        for r, at, done, dots, host, head, clock, lost, gap in dyn:
+        signal(t / R.SPEED); t = max(t, 0)
+        for r, at, done, dots, host, head, clock, lost, plus, gap, rings in dyn:
             tt = min(max(t, 0), r["T"]); m = float(np.interp(tt, r["ts"], r["ms"]))
             done.set_data(*at(np.r_[GR[GR < m], m])); head.set_data(*[[v] for v in at(m)])
             sec = []                                  # [white, red] seconds so far at every wait
@@ -114,12 +121,25 @@ def figure(lanes, im, mid, label):
             for (_, (s_red, s_wh)), (w, q) in zip(dots, sec):
                 s_wh.set_sizes([K * w]); s_red.set_sizes([K * (q + w) if q else 0])
             clock(f"{int(tt) // 60:02d}:{int(tt) % 60:02d}"); lost(f"na światłach {R.mmss(red)}")
-            gap.set_text(f"+{R.mmss(int(r['T']) - int(win))}" if t >= r["T"] > win else "")
-    return fig, draw
+            on = t >= win < r["T"]                     # live gap to the winner
+            plus.set_text("+" if on else ""); gap(R.mmss(int(tt) - int(win)) if on else "    ")
+            for n, q in enumerate(rings):              # arrival: two rings spreading from the finish
+                f = (t - r["T"] - n * 12) / 36; live = 0 <= f <= 1
+                q.set_offsets([at(R.L)]); q.set_sizes([(16 + 56 * f) ** 2 if live else 0]); q.set_alpha((1 - f) if live else 0)
+    moving = list(light)
+    for _, _, done, dots, _, head, clock, lost, plus, gap, rings in dyn:
+        moving += [done, head, plus, *rings, *clock.arts, *lost.arts, *gap.arts, *(q for d in dots for q in d[1])]
+    return fig, draw, sorted(moving, key=lambda q: q.get_zorder())
+
+
+def part(args):
+    fa, ts, fo = args
+    return R.encode(*figure(*fa), ts, fo)
 
 
 def main():
     a = argparse.ArgumentParser(); a.add_argument("--stats", action="store_true", help="print the figures only")
+    a.add_argument("--still", action="store_true", help="picture instead of the video")
     a.add_argument("--hours", default="7-20", help="trips starting the section between these hours"); a = a.parse_args()
     t0 = time.time()
     R.LANES = [(n, ref, FINISH) for n, ref, _ in LANES]
@@ -141,9 +161,22 @@ def main():
             return
         mid = place(lanes); im = city(mid); pk.write_bytes(pickle.dumps((key, lanes, mid, im)))
     d = f"{int(C.DATE[6:])}.{int(C.DATE[4:6])}.{C.DATE[:4]}"
-    fig, draw = figure(lanes, im, mid, f"średni przejazd\n{d}, " + "–".join(f"{h}:00" for h in a.hours.split("-")))
+    fa = (lanes, im, mid, f"średni przejazd\n{d}, " + "–".join(f"{h}:00" for h in a.hours.split("-")))
+    if not a.still:
+        ts = np.arange(-round((R.RED_S + R.AMBER_S) * R.FPS) * R.SPEED / R.FPS, max(r["T"] for r in lanes) + R.HOLD_S * R.SPEED, R.SPEED / R.FPS)
+        n = int(np.clip((psutil.virtual_memory().available / 2**30 - 4) // 0.6, 1, min(8, (os.cpu_count() or 4) // 2)))
+        fo = C.OUT / "anim" / f"wyscig_centrum_{C.DATE}.mp4"
+        with tempfile.TemporaryDirectory(dir=C.CACHE) as tmp:
+            with ProcessPoolExecutor(n) as ex:
+                fs = list(ex.map(part, [(fa, q, os.path.join(tmp, f"p{i}.mp4")) for i, q in enumerate(np.array_split(ts, n))]))
+            lst = os.path.join(tmp, "list.txt")
+            with open(lst, "w", encoding="utf8") as h:
+                h.write("".join(f"file '{f}'\n" for f in fs).replace("\\", "/"))
+            subprocess.run([R.FFMPEG, "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", lst, "-c", "copy",
+                            "-movflags", "+faststart", str(fo)], check=True)
+        print(fo, f"{len(ts) / R.FPS:.0f} s of video, {n} processes, {time.time() - t0:.0f} s"); return
     from PIL import Image
-    ims = []
+    fig, draw, _ = figure(*fa); ims = []
     for t in (min(r["T"] for r in lanes) * 0.8, max(r["T"] for r in lanes)):
         draw(t); fig.canvas.draw(); ims.append(Image.fromarray(np.asarray(fig.canvas.buffer_rgba())).convert("RGB"))
     o = Image.new("RGB", (ims[0].width * 2, ims[0].height)); [o.paste(m, (n * m.width, 0)) for n, m in enumerate(ims)]

@@ -559,16 +559,16 @@ of the big junction before them.
   It is a variable font and matplotlib sees only its default weight, so `bahnschrift()` cuts static weights into `_cache/fonts`
   (Microsoft font, never commit). National Geographic's own font is Geograph (Klim, paid).
 
-**Four-way race to Centrum (31.12, `tram_race_centrum.py`, STILL ONLY so far):** `TA_DATE=20261209 py -3.11 tram_race_centrum.py [--stats] [--hours 7-20]`
--> `_output/tram/anim/wyscig_centrum_still_<date>.png` (mid-race | finish). 3 km from each side on one north-up map; calculation, map and look from `tram_race.py`.
+**Four-way race to Centrum (31.12, `tram_race_centrum.py`):** `TA_DATE=20261209 py -3.11 tram_race_centrum.py [--still] [--stats] [--hours 7-20]` (~50 s, ~35 s from cache)
+-> `_output/tram/anim/wyscig_centrum_<date>.mp4` (30 s, 30x, traffic light start, live gaps to the winner); `--still` -> `wyscig_centrum_still_<date>.png` (mid-race | finish). 3 km from each side on one north-up map; calculation, map and look from `tram_race.py`.
 - 9.12, 7-20 h: east (Al. Waszyngtona, 9 24) 8:26, north (15 18) 11:07, south (4 16 18) 12:28, west (Okopowa, 22 24) 12:30. South = west, a tie.
 - 3 km (was 3.5): 15 + 18 and 22 + 24 then share the whole track. At 3.5 km: 9:39 / 13:07 / 13:50 / 15:25 (22) or 15:53 (9, Grójecka).
 - **Hoża northbound is a wait for lights, not boarding:** median dwell 30 s at 7-9 h, 60 s at 9-19 h, 30 s later; departures locked to a 90 s cycle;
   lights 4-54 m past the platform. `near_side.py` leaves out pedestrian-type lights, so it was white. Race: dwell above 30 s = red (`LIGHT_STOPS`).
   The published light maps still miss it (not corrected there).
 - Lines 22 / 24 have TWO stops Pl. Zawiszy; `tram_race.load()` merged them by name, now kept apart (first race unchanged, checked).
-- Lights < 10 s within 75 m of a stop widen its red ring instead of a dot of their own; other lights are drawn above the white circles.
-- Next: rerun with January 2027 data (user: trams on the Most Poniatowskiego overpass now run faster), then the video.
+- Lights < 10 s within 75 m of a stop widen its red ring instead of a dot of their own; of overlapping circles the one that appeared last is on top.
+- Next: rerun with January 2027 data (user: trams on the Most Poniatowskiego overpass now run faster).
   A new day needs its positions file and the whole match pipeline; check the shape_ids in `LANES`, they change with the timetable.
 
 **Static city map "Gdzie tramwaje stoją na światłach" (23.12, `tram_lights_map.py`):** `TA_DATE=20261209 py -3.11

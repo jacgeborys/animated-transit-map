@@ -261,6 +261,26 @@ def slots(fig, ax, tpl, x, y, right, kw):
     return put
 
 
+def traffic_light(ax, on=True):
+    """Start light in the middle of the page -> its artists, signal(seconds of video since green)."""
+    from matplotlib.patches import FancyBboxPatch
+    ly = (0.568, 0.490, 0.412)
+    box = ax.add_patch(FancyBboxPatch((0.4625, 0.386), 0.075, 0.208, boxstyle="round,pad=0.02", mutation_aspect=0.8, fc="#1b1d22",
+                                      ec="#ffffff", lw=2, zorder=20))
+    glow, lamp = ([ax.scatter([0.5], [y], s=q, c="#3a3d44", linewidths=0, zorder=z) for y in ly] for q, z in ((3000, 21), (1900, 22)))
+    light = [box, *glow, *lamp]
+
+    def signal(v):
+        """v = seconds of video since green; negative = red, then red + amber (Polish sequence)."""
+        op = float(np.clip(1 - (v - GREEN_S) / FADE_S, 0, 1)) if on else 0
+        lit = (v < 0, -AMBER_S <= v < 0, v >= 0)
+        for a_, b_, y_, c in zip(glow, lamp, lit, ("#f0222f", "#ffb020", "#35c763")):
+            a_.set_facecolor(c); a_.set_alpha(0.28 * op if y_ else 0)
+            b_.set_facecolor(c if y_ else "#3a3d44"); b_.set_alpha(op)
+        box.set_alpha(op)
+    return light, signal
+
+
 def figure(lanes):
     fig = plt.figure(figsize=(8, 10), dpi=135, facecolor=BG)
     ax = fig.add_axes([0, 0, 1, 1]); ax.axis("off"); ax.set_xlim(0, 1); ax.set_ylim(0, 1)
@@ -329,22 +349,7 @@ def figure(lanes):
         ax.scatter([x], [0.026], s=65, c=c, edgecolors="#ffffff", linewidths=0.7, zorder=9); T(x + 0.014, 0.026, t, fontsize=10.5, color=INK2)
     T(0.95, 0.026, "Dane: GPS ZTM, OpenStreetMap; czas na światłach częściowo szacowany", fontsize=8, color=INK2, ha="right")
 
-    # traffic light over the gap between the maps
-    from matplotlib.patches import FancyBboxPatch
-    ly = (0.568, 0.490, 0.412)
-    box = ax.add_patch(FancyBboxPatch((0.4625, 0.386), 0.075, 0.208, boxstyle="round,pad=0.02", mutation_aspect=0.8, fc="#1b1d22",
-                                      ec="#ffffff", lw=2, zorder=20))
-    glow, lamp = ([ax.scatter([0.5], [y], s=q, c="#3a3d44", linewidths=0, zorder=z) for y in ly] for q, z in ((3000, 21), (1900, 22)))
-    light = [box, *glow, *lamp]
-
-    def signal(v):
-        """v = seconds of video since green; negative = red, then red + amber (Polish sequence)."""
-        op = float(np.clip(1 - (v - GREEN_S) / FADE_S, 0, 1)) if lanes[0].get("start") else 0
-        lit = (v < 0, -AMBER_S <= v < 0, v >= 0)
-        for a_, b_, y_, c in zip(glow, lamp, lit, ("#f0222f", "#ffb020", "#35c763")):
-            a_.set_facecolor(c); a_.set_alpha(0.28 * op if y_ else 0)
-            b_.set_facecolor(c if y_ else "#3a3d44"); b_.set_alpha(op)
-        box.set_alpha(op)
+    light, signal = traffic_light(ax, lanes[0].get("start"))
 
     def draw(t):
         signal(t / SPEED); t = max(t, 0)
@@ -373,7 +378,11 @@ def figure(lanes):
 
 def part(args):
     lanes, ts, fo = args
-    fig, draw, moving = figure(lanes)
+    return encode(*figure(lanes), ts, fo)
+
+
+def encode(fig, draw, moving, ts, fo):
+    """Frames at the times ts -> video part fo."""
     for a_ in moving:                         # static map + texts drawn once, only the moving parts per frame
         a_.set_animated(True)
     fig.canvas.draw(); bg = fig.canvas.copy_from_bbox(fig.bbox)
