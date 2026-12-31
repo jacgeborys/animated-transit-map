@@ -576,7 +576,7 @@ Four average trams leave the lights at Centrum together; how far in 10 minutes. 
 - 9.12, 7-20 h: east (9 24) 3.7 km, north (18) 2.8, west (22 24) 2.5, south (4 16 18) 2.1. Lights 0:39 / 1:46 / 1:59 / 2:48.
 - Why outbound and short: Centrum -> Pl. Unii Lubelskiej is the slowest 2 km of the network (~11 km/h, median of all stretches 18); 3 km 12, 5 km 13 km/h.
 - Hoża southbound: median dwell ~60 s all day, even at 21-23 h, 90 s cycle, lights up to 43 m past the stop -> dwell above 30 s = lights, as northbound.
-- Title like a film / game series (user's idea): "Wyścigi tramwajów" = series name, "Wielka ucieczka z Centrum" = episode.
+- Title like a film / game series (user's idea): "Wyścigi tramwajów" = series name, "Wielka ucieczka z Centrum w 10 min" = episode; two equal lines as in the other races (small red series name rejected).
 - White tracks = the whole routes of all compared lines (`LINES`), cut at the map edge.
 - Start = just past the lights at Centrum (50 m past the stop point; trams wait at 10-50 m in all directions), user's rule: neither the stop
   nor the first red counts. It was 30 m, which charged the west 26 s.
