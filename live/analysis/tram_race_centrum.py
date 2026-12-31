@@ -1,5 +1,5 @@
 """
-Four-way race of average trams (live GPS) to the stop Centrum: 3.5 km from the east, north, south and west on ONE map.
+Four-way race of average trams (live GPS) to the stop Centrum: 3 km from the east, north, south and west on ONE map.
 Calculation, map and look come from tram_race.py (average trip, red = lights, white = normal dwell).
     TA_DATE=20261209 py -3.11 tram_race_centrum.py [--stats] [--hours 7-20]
     -> _output/tram/anim/wyscig_centrum_still_<date>.png   (mid-race | finish)
@@ -13,18 +13,22 @@ import matplotlib.pyplot as plt
 import tram_race as R
 import ta_config as C
 
+R.L = 3000                      # 15 + 18 and 22 + 24 share their whole track from here
+R.START_TOL = 25                # 15 and 18 are 20 m apart at the start
+# Hoża: median dwell 30 s at 7-9 h, 60 s at 9-19 h, departures locked to a 90 s cycle, lights just after the platform -> red
+R.LIGHT_STOPS = {"Hoża": 30}
 # name, reference shape (GTFS shape_id: check after a timetable change); clock block: x, y (figure), align
 LANES = [("Wschód", "0:20", (0.955, 0.780, "right")), ("Północ", "0:232", (0.60, 0.835, "left")),
-         ("Południe", "0:233", (0.955, 0.200, "right")), ("Zachód", "0:19", (0.045, 0.610, "left"))]
+         ("Południe", "0:233", (0.955, 0.200, "right")), ("Zachód", "0:189", (0.045, 0.760, "left"))]
 FINISH = "Centrum"
 MAP_Y = (0.045, 0.885)          # map (figure)
-M_H = 8800                      # metres per figure height
-K = 8                           # circle area, pt^2 per second
+M_H = 7600                      # metres per figure height
+K = 9                           # circle area, pt^2 per second
 # stop label: x, y shift from the stop (figure), align; default per lane, exceptions per stop
 SIDE = {"Wschód": (0.004, -0.026, "left"), "Północ": (0.026, 0, "left"), "Południe": (0.026, 0, "left"), "Zachód": (0.026, -0.006, "left")}
 SIDE1 = {("Wschód", "Rondo Waszyngtona"): (0.0, 0.028, "right"), ("Wschód", "Berezyńska"): (0.0, -0.026, "left"), ("Wschód", "Krucza"): (0.014, -0.024, "left"),
-         ("Zachód", "Pl. Zawiszy"): (-0.022, 0.016, "right"), ("Zachód", "Pl. Starynkiewicza"): (0.004, -0.026, "left"), ("Zachód", "Dw. Centralny"): (0.0, 0.024, "right")}
-SHORT = {"Bitwy Warszawskiej 1920 r.": "Bitwy Warszawskiej"}
+         ("Zachód", "Pl. Zawiszy"): (-0.026, 0, "right"), ("Zachód", "Pl. Starynkiewicza"): (0.004, -0.026, "left"), ("Zachód", "Dw. Centralny"): (0.034, 0.028, "right")}
+SHORT = {"Muzeum Powstania Warszawskiego": "Muzeum\nPowstania", "Rondo Daszyńskiego": "Rondo\nDaszyńskiego"}
 
 
 def lane(args):
@@ -56,7 +60,7 @@ def figure(lanes, im, mid, label):
     ax.set_xlim(0, 1); ax.set_ylim(0, 1)
     for y in MAP_Y:
         ax.plot([-0.02, 1.02], [y, y], color="#5d5c58", lw=1.1, zorder=1.2)
-    T(0.045, 0.980, "Wyścig tramwajów:\n3,5 km do Centrum", fontsize=26, fontweight=800, va="top", linespacing=1.05)
+    T(0.045, 0.980, "Wyścig tramwajów:\n3 km do Centrum", fontsize=26, fontweight=800, va="top", linespacing=1.05)
     T(0.955, 0.975, label, fontsize=11, color=R.INK2, ha="right", va="top")
     yc = sum(MAP_Y) / 2
     GR = np.arange(0, R.L + 1, 10.0)
@@ -67,19 +71,29 @@ def figure(lanes, im, mid, label):
         for lw, al in ((12, 0.05), (10, 0.06), (8.5, 0.08)):
             qx, qy = at(GR); ax.plot(qx + 0.0012, qy - 0.0012, color="#000000", alpha=al, lw=lw, solid_capstyle="round", zorder=1.5)
         ax.plot(*at(GR), color=R.TRACK, lw=6.5, solid_capstyle="round", solid_joinstyle="round", zorder=2)
+        named = set()
         for n, m in r["stops"][:-1]:
+            if n in named:                 # two platforms of one name (Pl. Zawiszy, 22 / 24): one label
+                continue
+            named.add(n)
             (dx, dy, h), (qx, qy) = SIDE1.get((name, n), SIDE[name]), at(m)
             T(qx + dx, qy + dy, SHORT.get(n, n), fontsize=10, fontweight=600, ha=h, linespacing=1.0, **halo)
         done, = ax.plot([], [], color="#2b8d96", lw=4, solid_capstyle="round", solid_joinstyle="round", zorder=3)
         dots = [(e, [ax.scatter(*[[v] for v in at(e[0])], s=0, c=c, linewidths=lw, edgecolors="#ffffff", zorder=z)
-                     for c, lw, z in ((R.RED, 0.7, 5), ("#ffffff", 0, 6))]) for e in sorted(r["ev"], key=lambda e: e[1])]
+                     for c, lw, z in ((R.RED, 0.7, 7 if e[4] == "light" else 5 + 0.5 * (e[3] >= 1)), ("#ffffff", 0, 5.1 + 0.5 * (e[3] >= 1)))]) for e in sorted(r["ev"], key=lambda e: e[1])]
+        # a short wait at lights right by a stop: no dot of its own, it widens the red ring of the stop
+        host = {}
+        for i, (e, _) in enumerate(dots):
+            near = [(abs(q[0] - e[0]), j) for j, (q, _) in enumerate(dots) if q[4] == "stop" and abs(q[0] - e[0]) <= 75]
+            if e[4] == "light" and e[3] < 10 and near:
+                host[i] = min(near)[1]
         head, = ax.plot([], [], marker="s", ms=11, color=R.INK, mec="#ffffff", mew=1.4, zorder=8)
         right = ha == "right"
         T(bx, by, name, fontsize=17, fontweight=800, ha=ha, **halo)
         clock = R.slots(fig, ax, "00:00", bx, by - 0.036, right, dict(fontsize=28, fontweight=800, color=R.INK, va="center", zorder=9, **halo))
         lost = R.slots(fig, ax, "na światłach 0:00", bx, by - 0.066, right, dict(fontsize=11.5, fontweight=700, color=R.RED, va="center", zorder=9, **halo))
         gap = T(bx + (-0.135 if right else 0.135), by - 0.036, "", fontsize=16, fontweight=700, ha=ha, **halo)
-        dyn.append((r, at, done, dots, head, clock, lost, gap))
+        dyn.append((r, at, done, dots, host, head, clock, lost, gap))
     fx, fy = np.mean([d[1](R.L) for d in dyn], axis=0)
     T(fx - 0.022, fy + 0.030, FINISH, fontsize=14, fontweight=800, ha="right", **halo)
     for x, c, t in ((0.055, R.RED, "na światłach"), (0.200, "#ffffff", "na przystanku")):
@@ -88,13 +102,17 @@ def figure(lanes, im, mid, label):
     win = min(r["T"] for r in lanes)
 
     def draw(t):
-        for r, at, done, dots, head, clock, lost, gap in dyn:
+        for r, at, done, dots, host, head, clock, lost, gap in dyn:
             tt = min(max(t, 0), r["T"]); m = float(np.interp(tt, r["ts"], r["ms"]))
             done.set_data(*at(np.r_[GR[GR < m], m])); head.set_data(*[[v] for v in at(m)])
-            red = 0
-            for e, (s_red, s_wh) in dots:
-                el = min(max(tt - e[1], 0), e[2] + e[3]); w, q = min(el, e[2]), max(el - e[2], 0)
-                red += q; s_wh.set_sizes([K * w]); s_red.set_sizes([K * q + (K * w if q else 0)])
+            sec = []                                  # [white, red] seconds so far at every wait
+            for e, _ in dots:
+                el = min(max(tt - e[1], 0), e[2] + e[3]); sec.append([min(el, e[2]), max(el - e[2], 0)])
+            red = sum(q for _, q in sec)
+            for i, j in host.items():
+                sec[j][1] += sec[i][1]; sec[i] = [0, 0]
+            for (_, (s_red, s_wh)), (w, q) in zip(dots, sec):
+                s_wh.set_sizes([K * w]); s_red.set_sizes([K * (q + w) if q else 0])
             clock(f"{int(tt) // 60:02d}:{int(tt) % 60:02d}"); lost(f"na światłach {R.mmss(red)}")
             gap.set_text(f"+{R.mmss(int(r['T']) - int(win))}" if t >= r["T"] > win else "")
     return fig, draw
@@ -108,7 +126,7 @@ def main():
     # averages + map cached (20 s -> 2 s for layout work); recomputed when the data, scripts or lanes change
     src = [*(C.CACHE / f"{n}_{C.DATE}.parquet" for n in ("net_samples", "trips_obs", "intervals", "nearside_runs", "passages")),
            C.OUT / f"movements_{C.DATE}.csv", R.__file__, C.__file__]
-    key = (R.LANES, a.hours, MAP_Y, M_H, [os.path.getmtime(q) for q in src])
+    key = (R.LANES, R.L, R.START_TOL, R.LIGHT_STOPS, a.hours, MAP_Y, M_H, [os.path.getmtime(q) for q in src])
     pk = C.CACHE / f"race_centrum_{C.DATE}.pkl"
     old = pickle.loads(pk.read_bytes()) if pk.exists() else (None,)
     if old[0] == key and not a.stats:

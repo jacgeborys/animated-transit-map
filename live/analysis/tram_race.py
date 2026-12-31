@@ -22,6 +22,8 @@ FFMPEG = r"C:\ffmpeg\bin\ffmpeg.exe"
 L = 3500                                  # m raced
 # street, reference shape, finish stop (the section starts L metres before it); the other shapes are aligned by nearest point
 LANES = [("Grójecka", "0:23", "Pl. Zawiszy"), ("Sobieskiego", "0:161", "Spacerowa")]   # finish = ARRIVAL at this stop
+START_TOL = 12                            # m: trips of other lines count when they pass this close to the start point
+LIGHT_STOPS = {}                          # stop -> normal dwell, s: longer dwell = waiting for lights that near_side.py leaves out
 CREEP_KMH, CREEP_MS = 10, 15 / 3.6        # platform interval slower than this contains a stop; rolling speed in it
 SPEED, FPS, HOLD_S = 30, 30, 4            # 30 s of real time per second of video
 BG, INK, INK2, RED, TRACK = "#cfcdc7", "#15171c", "#4c4f55", "#b3121d", "#f7f5f0"
@@ -62,7 +64,7 @@ def load(hours):
     ob = pd.read_parquet(c / f"trips_obs_{D}.parquet", columns=["trip_id", "shape_id", "route_id"])
     iv = pd.read_parquet(c / f"intervals_{D}.parquet").merge(ob, on="trip_id")
     nr = pd.read_parquet(c / f"nearside_runs_{D}.parquet")
-    pa = pd.read_parquet(c / f"passages_{D}.parquet", columns=["trip_id", "stop_name", "m"])
+    pa = pd.read_parquet(c / f"passages_{D}.parquet", columns=["trip_id", "stop_name", "stop_sequence", "m"])
     mv = pd.read_csv(C.OUT / f"movements_{D}.csv").drop_duplicates("j").set_index("j")
     # standing seconds: all of a stand-still (< 5 km/h) + at platforms the standing part of a creeping interval (a short stop
     # split between two 10-15 s GPS gaps reads as 6-7 km/h: Kostrzewskiego "without a stop")
@@ -80,9 +82,9 @@ def load(hours):
         for s, q in ns[ns.shape_id.isin(iv.shape_id.unique())].groupby("shape_id"):
             d0, d1 = (np.hypot(q.x - p[0], q.y - p[1]).to_numpy() for p in (p0, p1))
             m = q.m.to_numpy()
-            if d0.min() < 12 and d1.min() < 12 and abs(m[d1.argmin()] - m[d0.argmin()] - L) < 40:
+            if d0.min() < START_TOL and d1.min() < 12 and abs(m[d1.argmin()] - m[d0.argmin()] - L) < 40:
                 off[s] = m[d0.argmin()]
-        stops = [(n, m - m_ref) for n, m in ref_t.drop_duplicates("stop_name")[["stop_name", "m"]].to_numpy()
+        stops = [(n, m - m_ref) for n, m in ref_t.drop_duplicates(["stop_name", "stop_sequence"])[["stop_name", "m"]].to_numpy()
                  if 0 < m - m_ref < L + 1]
         stops.sort(key=lambda q: q[1]); assert stops[-1][0] == last, stops
         sm = np.array([q[1] for q in stops])
@@ -124,6 +126,9 @@ def load(hours):
                     f = [i for i in range(len(stops)) if -30 <= x - sm[i] <= 110]
                     if f and f[-1] < len(stops) - 1:
                         hid[f[-1]] += min(max(z.hidden_s, 0), dw[f[-1]])
+            for i, (nm_, _) in enumerate(stops[:-1]):
+                if nm_ in LIGHT_STOPS:
+                    hid[i] += max(dw[i] - LIGHT_STOPS[nm_], 0)
         n = len(Ts); W = pd.DataFrame(waits, columns=["kind", "i", "s", "sx"]).groupby(["kind", "i"]).sum()
         ev = []
         for (kind, i), v in W.iterrows():
