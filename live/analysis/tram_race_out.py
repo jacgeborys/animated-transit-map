@@ -81,7 +81,7 @@ def figure(lanes, base, im, mid, label):
     ax.set_xlim(0, 1); ax.set_ylim(0, 1)
     for y in MY:
         ax.plot([-0.02, 1.02], [y, y], color="#5d5c58", lw=1.1, zorder=1.2)
-    T(0.045, 0.980, "Wyścigi tramwajów:\nUcieczka z Centrum (w 10 min)", fontsize=26, fontweight=800, va="top", linespacing=1.05)
+    T(0.045, 0.980, "Wyścigi tramwajów:\nStojący na światłach i wściekli", fontsize=26, fontweight=800, va="top", linespacing=1.05)
     clock = R.slots(fig, ax, "00:00", 0.955, 0.957, True, dict(fontsize=34, fontweight=800, color=R.INK, va="center", zorder=9))
     T(0.955, 0.900, label, fontsize=10.5, color=R.INK2, ha="right")
     GR = np.arange(0, SHOW + 1500, 10.0)
@@ -174,7 +174,7 @@ def main():
         im = RC.city(mid); base = whole_lines(lanes)
         pk.write_bytes(pickle.dumps((key, lanes, base, mid, im)))
     d = f"{int(C.DATE[6:])}.{int(C.DATE[4:6])}.{C.DATE[:4]}"
-    fa = (lanes, base, im, mid, f"średni przejazd, {d}, " + "–".join(f"{h}:00" for h in hours))
+    fa = (lanes, base, im, mid, f"10 minut od Centrum, średni przejazd, {d}, " + "–".join(f"{h}:00" for h in hours))
     if not a.still:
         ts = np.arange(-round((R.RED_S + R.AMBER_S) * R.FPS) * R.SPEED / R.FPS, T_END + R.HOLD_S * R.SPEED, R.SPEED / R.FPS)
         n = int(np.clip((psutil.virtual_memory().available / 2**30 - 4) // 0.6, 1, min(8, (os.cpu_count() or 4) // 2)))
