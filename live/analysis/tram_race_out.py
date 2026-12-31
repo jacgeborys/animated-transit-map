@@ -1,10 +1,10 @@
 """
 "Escape" from Centrum: four average trams leave the stop Centrum together (east, north, south, west); how far do they get
 in 10 minutes? The mirror of tram_race_centrum.py; averages and map come from tram_race.py.
-    TA_DATE=20261209 py -3.11 tram_race_out.py [--stats] [--hours 7-20]
-    -> _output/tram/anim/ucieczka_still_<date>.png   (half time | end)
+    TA_DATE=20261209 py -3.11 tram_race_out.py [--still] [--stats] [--hours 7-20]
+    -> _output/tram/anim/ucieczka_<date>.mp4  |  --still: ucieczka_still_<date>.png (half time | end)
 """
-import argparse, contextlib, io, os, pickle, sys, time
+import argparse, contextlib, io, os, pickle, subprocess, sys, tempfile, time
 from concurrent.futures import ProcessPoolExecutor
 import psutil
 import numpy as np
@@ -83,16 +83,22 @@ def figure(lanes, im, mid, label):
         T(x, y, name, fontsize=17, fontweight=800, ha=ha, **halo)
         km = R.slots(fig, ax, "0,0 km", x, y - 0.036, right, dict(fontsize=28, fontweight=800, color=R.INK, va="center", zorder=9, **halo))
         lost = R.slots(fig, ax, "na światłach 0:00", x, y - 0.066, right, dict(fontsize=11.5, fontweight=700, color=R.RED, va="center", zorder=9, **halo))
-        dyn.append((r, at, done, dots, host, head, km, lost))
+        rings = [ax.scatter([ex], [ey], s=0, facecolors="none", edgecolors=R.INK, linewidths=2.2, zorder=7) for _ in range(2)]
+        dyn.append((r, at, done, dots, host, head, km, lost, rings))
     fx, fy = np.mean(zero, axis=0)
     T(fx - 0.030, fy + 0.034, "Centrum", fontsize=14, fontweight=800, ha="right", **halo)
     for x, c, t in ((0.055, R.RED, "na światłach"), (0.200, "#ffffff", "na przystanku")):
         ax.scatter([x], [0.022], s=65, c=c, edgecolors="#ffffff", linewidths=0.7, zorder=9); T(x + 0.014, 0.022, t, fontsize=10.5, color=R.INK2)
     T(0.955, 0.022, "Dane: GPS ZTM, OpenStreetMap; czas na światłach częściowo szacowany", fontsize=8, color=R.INK2, ha="right")
 
+    light, signal = R.traffic_light(ax)
+
     def draw(t):
-        t = min(max(t, 0), T_END); clock(f"{int(t) // 60:02d}:{int(t) % 60:02d}")
-        for r, at, done, dots, host, head, km, lost in dyn:
+        signal(t / R.SPEED); after = t - T_END; t = min(max(t, 0), T_END); clock(f"{int(t) // 60:02d}:{int(t) % 60:02d}")
+        for r, at, done, dots, host, head, km, lost, rings in dyn:
+            for n, q in enumerate(rings):              # time is up: two rings spreading from every tram
+                f = (after - n * 12) / 36; live = 0 <= f <= 1
+                q.set_sizes([(16 + 56 * f) ** 2 if live else 0]); q.set_alpha((1 - f) if live else 0)
             m = float(np.interp(t, r["ts"], r["ms"])); sec = []
             done.set_data(*at(np.r_[GR[GR < m], m])); head.set_data(*[[v] for v in at(m)])
             for e, _ in dots:
@@ -106,11 +112,20 @@ def figure(lanes, im, mid, label):
             for (_, (s_red, s_wh)), (w, q) in zip(dots, sec):
                 s_wh.set_sizes([K * w]); s_red.set_sizes([K * (q + w) if q else 0])
             km(f"{(m + OFF) / 1000:.1f} km".replace(".", ",")); lost(f"na światłach {R.mmss(red)}")
-    return fig, draw
+    moving = [*light, *clock.arts]
+    for _, _, done, dots, _, head, km, lost, rings in dyn:
+        moving += [done, head, *rings, *km.arts, *lost.arts, *(q for d in dots for q in d[1])]
+    return fig, draw, sorted(moving, key=lambda q: q.get_zorder())
+
+
+def part(args):
+    fa, ts, fo = args
+    return R.encode(*figure(*fa), ts, fo)
 
 
 def main():
     a = argparse.ArgumentParser(); a.add_argument("--stats", action="store_true", help="print the figures only")
+    a.add_argument("--still", action="store_true", help="picture instead of the video")
     a.add_argument("--hours", default="7-20", help="trips leaving Centrum between these hours"); a = a.parse_args()
     t0 = time.time(); hours = tuple(map(int, a.hours.split("-")))
     src = [*(C.CACHE / f"{n}_{C.DATE}.parquet" for n in ("net_samples", "trips_obs", "intervals", "nearside_runs", "passages")),
@@ -129,7 +144,21 @@ def main():
         q = np.vstack([r["gxy"][(r["gm"] >= -OFF) & (r["gm"] <= SHOW)] for r in lanes]); mid = (q.min(0) + q.max(0)) / 2
         im = RC.city(mid); pk.write_bytes(pickle.dumps((key, lanes, mid, im)))
     d = f"{int(C.DATE[6:])}.{int(C.DATE[4:6])}.{C.DATE[:4]}"
-    fig, draw = figure(lanes, im, mid, f"średni przejazd, {d}, " + "–".join(f"{h}:00" for h in hours))
+    fa = (lanes, im, mid, f"średni przejazd, {d}, " + "–".join(f"{h}:00" for h in hours))
+    if not a.still:
+        ts = np.arange(-round((R.RED_S + R.AMBER_S) * R.FPS) * R.SPEED / R.FPS, T_END + R.HOLD_S * R.SPEED, R.SPEED / R.FPS)
+        n = int(np.clip((psutil.virtual_memory().available / 2**30 - 4) // 0.6, 1, min(8, (os.cpu_count() or 4) // 2)))
+        fo = C.OUT / "anim" / f"ucieczka_{C.DATE}.mp4"
+        with tempfile.TemporaryDirectory(dir=C.CACHE) as tmp:
+            with ProcessPoolExecutor(n) as ex:
+                fs = list(ex.map(part, [(fa, q, os.path.join(tmp, f"p{i}.mp4")) for i, q in enumerate(np.array_split(ts, n))]))
+            lst = os.path.join(tmp, "list.txt")
+            with open(lst, "w", encoding="utf8") as h:
+                h.write("".join(f"file '{f}'\n" for f in fs).replace("\\", "/"))
+            subprocess.run([R.FFMPEG, "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", lst, "-c", "copy",
+                            "-movflags", "+faststart", str(fo)], check=True)
+        print(fo, f"{len(ts) / R.FPS:.0f} s of video, {n} processes, {time.time() - t0:.0f} s"); return
+    fig, draw, _ = figure(*fa)
     from PIL import Image
     ims = []
     for t in (T_END / 2, T_END):

@@ -571,7 +571,7 @@ of the big junction before them.
 - Next: rerun with January 2027 data (user: trams on the Most Poniatowskiego overpass now run faster).
   A new day needs its positions file and the whole match pipeline; check the shape_ids in `LANES`, they change with the timetable.
 
-**"Escape" from Centrum (31.12, `tram_race_out.py`, STILL ONLY so far):** `TA_DATE=20261209 py -3.11 tram_race_out.py [--stats] [--hours 7-20]` -> `_output/tram/anim/ucieczka_still_<date>.png`.
+**"Escape" from Centrum (31.12, `tram_race_out.py`):** `TA_DATE=20261209 py -3.11 tram_race_out.py [--still] [--stats] [--hours 7-20]` -> `_output/tram/anim/ucieczka_<date>.mp4` (25 s, 30x, traffic light start) / `ucieczka_still_<date>.png`.
 Four average trams leave the stop Centrum together; how far in 10 minutes. The user wants the stress on Marszałkowska / Puławska and no Sobieskiego again.
 - 9.12, 7-20 h: east (9 24) 3.8 km, north (18) 2.9, west (22 24) 2.4, south (4 16 18) 2.1. Lights 0:37 / 1:48 / 2:24 / 2:46.
 - Why outbound and short: Centrum -> Pl. Unii Lubelskiej is the slowest 2 km of the network (~11 km/h, median of all stretches 18); 3 km 12, 5 km 13 km/h.
