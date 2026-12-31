@@ -561,7 +561,7 @@ of the big junction before them.
 
 **Four-way race to Centrum (31.12, `tram_race_centrum.py`, STILL ONLY so far):** `TA_DATE=20261209 py -3.11 tram_race_centrum.py [--stats] [--hours 7-20]`
 -> `_output/tram/anim/wyscig_centrum_still_<date>.png` (mid-race | finish). 3.5 km from each side on one north-up map; calculation, map and look from `tram_race.py`.
-- 9.12, 7-20 h: east (Most Poniatowskiego, lines 7 22 24 25) 9:23, north (18) 13:07, south (4 16 18) 13:50, west (22, Wola) 15:25.
+- 9.12, 7-20 h: east (Al. Waszyngtona, 9 24) 9:39, north (18) 13:07, south (4 16 18) 13:50, west (Grójecka, 9) 15:53. East and west = line 9, same line from both sides (user's idea); 72 s of the west's 3:39 at lights are at the first lights, 115 m after its start.
 - Line 4 from the north starts across the river (W-Z route), so 18 is the north lane. Line 4 alone N vs S was the first idea.
 - Next: rerun with January 2027 data (user: trams on the Most Poniatowskiego overpass now run faster), then the video.
   A new day needs its positions file and the whole match pipeline; check the shape_ids in `LANES`, they change with the timetable.

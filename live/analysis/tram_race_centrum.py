@@ -4,7 +4,9 @@ Calculation, map and look come from tram_race.py (average trip, red = lights, wh
     TA_DATE=20261209 py -3.11 tram_race_centrum.py [--stats] [--hours 7-20]
     -> _output/tram/anim/wyscig_centrum_still_<date>.png   (mid-race | finish)
 """
-import argparse, os, pickle, sys, time
+import argparse, contextlib, io, os, pickle, sys, time
+from concurrent.futures import ProcessPoolExecutor
+import psutil
 import numpy as np
 import matplotlib.patheffects
 import matplotlib.pyplot as plt
@@ -12,17 +14,25 @@ import tram_race as R
 import ta_config as C
 
 # name, reference shape (GTFS shape_id: check after a timetable change); clock block: x, y (figure), align
-LANES = [("Wschód", "0:10", (0.955, 0.800, "right")), ("Północ", "0:232", (0.60, 0.835, "left")),
-         ("Południe", "0:233", (0.955, 0.200, "right")), ("Zachód", "0:178", (0.045, 0.735, "left"))]
+LANES = [("Wschód", "0:20", (0.955, 0.780, "right")), ("Północ", "0:232", (0.60, 0.835, "left")),
+         ("Południe", "0:233", (0.955, 0.200, "right")), ("Zachód", "0:19", (0.045, 0.610, "left"))]
 FINISH = "Centrum"
 MAP_Y = (0.045, 0.885)          # map (figure)
 M_H = 8800                      # metres per figure height
 K = 8                           # circle area, pt^2 per second
 # stop label: x, y shift from the stop (figure), align; default per lane, exceptions per stop
-SIDE = {"Wschód": (0.004, -0.026, "left"), "Północ": (0.026, 0, "left"), "Południe": (0.026, 0, "left"), "Zachód": (-0.026, 0, "right")}
-SIDE1 = {("Wschód", "Rondo Waszyngtona"): (0.099, -0.038, "right"), ("Wschód", "Krucza"): (0.014, -0.024, "left"),
-         ("Zachód", "Pl. Starynkiewicza"): (0.004, -0.026, "left"), ("Zachód", "Dw. Centralny"): (0.0, 0.024, "right")}
-SHORT = {"Muzeum Powstania Warszawskiego": "Muzeum\nPowstania"}
+SIDE = {"Wschód": (0.004, -0.026, "left"), "Północ": (0.026, 0, "left"), "Południe": (0.026, 0, "left"), "Zachód": (0.026, -0.006, "left")}
+SIDE1 = {("Wschód", "Rondo Waszyngtona"): (0.0, 0.028, "right"), ("Wschód", "Berezyńska"): (0.0, -0.026, "left"), ("Wschód", "Krucza"): (0.014, -0.024, "left"),
+         ("Zachód", "Pl. Zawiszy"): (-0.022, 0.016, "right"), ("Zachód", "Pl. Starynkiewicza"): (0.004, -0.026, "left"), ("Zachód", "Dw. Centralny"): (0.0, 0.024, "right")}
+SHORT = {"Bitwy Warszawskiej 1920 r.": "Bitwy Warszawskiej"}
+
+
+def lane(args):
+    """tram_race.load() for one lane (own process); returns its printout too, so the lanes do not mix on screen."""
+    one, hours = args; R.LANES = [one]; b = io.StringIO()
+    with contextlib.redirect_stdout(b):
+        q = R.load(hours)[0]
+    return q, b.getvalue()
 
 
 def place(lanes):
@@ -104,7 +114,11 @@ def main():
     if old[0] == key and not a.stats:
         _, lanes, mid, im = old
     else:
-        lanes = R.load(tuple(map(int, a.hours.split("-"))))
+        hours = tuple(map(int, a.hours.split("-")))
+        n = int(np.clip((psutil.virtual_memory().available / 2**30 - 4) // 2, 1, len(LANES)))      # ~2 GB each, 4 GB stay free
+        with ProcessPoolExecutor(n) as ex:
+            lanes, txt = zip(*ex.map(lane, [(q, hours) for q in R.LANES]))
+        print("".join(txt), f"averages {time.time() - t0:.0f} s, {n} processes")
         if a.stats:
             return
         mid = place(lanes); im = city(mid); pk.write_bytes(pickle.dumps((key, lanes, mid, im)))
