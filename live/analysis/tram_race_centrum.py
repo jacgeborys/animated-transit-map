@@ -18,8 +18,8 @@ R.START_TOL = 25                # 15 and 18 are 20 m apart at the start
 # Hoża: median dwell 30 s at 7-9 h, 60 s at 9-19 h, departures locked to a 90 s cycle, lights just after the platform -> red
 R.LIGHT_STOPS = {"Hoża": 30}
 # name, reference shape (GTFS shape_id: check after a timetable change); clock block: x, y (figure), align
-LANES = [("Wschód", "0:20", (0.955, 0.780, "right")), ("Północ", "0:232", (0.235, 0.845, "right")),
-         ("Południe", "0:233", (0.955, 0.200, "right")), ("Zachód", "0:189", (0.045, 0.660, "left"))]
+LANES = [("Wschód", "0:20", (0.955, 0.722, "right")), ("Północ", "0:232", (0.235, 0.845, "right")),
+         ("Południe", "0:233", (0.530, 0.160, "right")), ("Zachód", "0:189", (0.045, 0.660, "left"))]
 FINISH = "Centrum"
 MAP_Y = (0.045, 0.885)          # map (figure)
 M_H = 7600                      # metres per figure height
