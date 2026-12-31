@@ -647,6 +647,17 @@ per map: circles = average wait per tram at each junction, lines = seconds per k
 - Underpasses barely raise the SPEED around them (median 25 km/h within 200 m vs 22 at busy at-grade junctions) because stops sit
   right next to them; the gain is the missing wait: Reduta Wolska (Wolska / Kasprzaka / Redutowa) 0.6 s per tram.
 
+**Bus race, Modlińska before / after the bus lane (31.12, `bus_race.py`):** `py -3.11 bus_race.py [--still] [--stats] [--hours 15-18]` (~20 s)
+-> `_output/bus/anim/wyscig_modlinska.mp4` (25 s, 15x, traffic light start) / `wyscig_modlinska_still.png`. Same 1.3 km twice: 24.11 left, 9.12 right.
+- Lane: northbound (towards Legionowo), Elektronowa -> Kowalczyka (RDC, radiokolor). Exact opening date NOT found; Miejski Reporter 27.11: "oficjalnie
+  nie został oddany", drivers already avoided it -> the 24.11 jam may be partly caused by the marked, still closed lane.
+- 15-18 h, all lines: 5:01 -> 3:20 (127 / 131 trips, 95 % CI of the difference about -113 to -87 s; same when each line is compared with itself).
+  9-15 h -31 s, 18-20 h -26 s, 7-9 h and after 20 h no clear change.
+- Controls 15-18 h: Kowalczyka -> Ekspresowa +3 s, southbound -3 s (no change); but Ekspresowa -> Białołęka Ratusz, outside the lane, -49 s:
+  days differ by themselves. One day each (Tue / Wed): needs more days before a firm claim.
+- Shapes of other lines run up to 13 m beside the reference: a 12 m tolerance silently dropped line 186 on 9.12 only (`SHAPE_TOL` 25).
+- Red = standing away from stops, jam and lights together; most of the loss is crawling, which only the clock shows.
+
 ## Next
 Buses: a second weekday (+ Saturday) to separate one-off works from daily congestion; bus junction movements / signal
 waits like the tram part 2.
