@@ -656,7 +656,8 @@ per map: circles = average wait per tram at each junction, lines = seconds per k
 - Controls 15-18 h: Kowalczyka -> Ekspresowa +3 s, southbound -3 s (no change); but Ekspresowa -> Białołęka Ratusz, outside the lane, -49 s:
   days differ by themselves. One day each (Tue / Wed): needs more days before a firm claim.
 - Shapes of other lines run up to 13 m beside the reference: a 12 m tolerance silently dropped line 186 on 9.12 only (`SHAPE_TOL` 25).
-- Red = standing away from stops, jam and lights together; most of the loss is crawling, which only the clock shows.
+- Trail colour (user's wish, instead of the tram race's dots) = average speed per 25 m incl. jam and lights, without stop dwell; 10-45 km/h,
+  yellow fast -> dark red slow. Not plasma: its slow end is purple-blue, close to the blue bus lane.
 
 ## Next
 Buses: a second weekday (+ Saturday) to separate one-off works from daily congestion; bus junction movements / signal
