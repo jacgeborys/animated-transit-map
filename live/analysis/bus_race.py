@@ -1,9 +1,9 @@
 """
-Race of the average bus with itself: Modlińska northbound, the new bus-lane section (Elektronowa -> Kowalczyka, 1.3 km), before and after.
+Race of the average bus with itself: Modlińska northbound, stop Żerań FSO -> stop Konwaliowa (1.3 km, new bus lane), before and after.
 Left = 24.11.2026 (lane not yet open), right = 9.12.2026. Look, map, clocks and traffic light come from tram_race.py.
     py -3.11 bus_race.py [--still] [--stats] [--hours 15-18]
     -> _output/bus/anim/wyscig_modlinska.mp4  |  --still: wyscig_modlinska_still.png (mid-race | finish)
-Needs match_trips.py + network.py in bus mode for both days. All trips of all lines on the section, average of the trips.
+Needs match_trips.py + network.py in bus mode for both days. Only lines serving the SAME two stop posts, average of the trips.
 Trail colour = average speed on each 25 m piece, jam and lights included, dwell at the stop left out: yellow = fast, dark red = slow.
 """
 import os
@@ -21,14 +21,17 @@ import tram_race as R
 
 # date, reference shape (line 509, GTFS shape_id of that day), heading, bus lane open
 DAYS = [("20261124", "3:111", "24 listopada", "przed buspasem", False), ("20261209", "3:1231", "9 grudnia", "z buspasem", True)]
-M0, M1 = 12700, 13976             # m along the reference shape: 35 m past the stop Żerań FSO (Elektronowa) -> Jana Kowalczyka
+M0, M1 = 12700, 14025             # m along the reference shape: departed from Żerań FSO (post at 12665) -> arriving at Konwaliowa (14050);
+                                  # buses stand 20 m before to 30 m past a post, so both dwells stay out
+POSTS = ("101302", "101602")      # both must be served: drops 186, 326, 518, 705, 735 (join from the overpass) and 211 (other Konwaliowa post)
+LANE_END = 13976 - M0             # m: Jana Kowalczyka
 SHAPE_TOL = 25                    # m: other lines' shapes run up to 13 m beside the reference at the start (12 m lost line 186 on 9.12)
 STOP = "Kanał Żerański"           # the only stop inside the section; some lines do not serve it
 STEP = 25                         # m: length of one coloured piece
 MAX_GAP = 60                      # s: longest GPS gap at the start / finish line
 R.L = M1 - M0
 R.SPEED = 15                      # 15 s of real time per second of video
-LANE = "#6fb1e6"
+LANE = "#a4eaf0"
 CMAP = LinearSegmentedColormap.from_list("slow", ["#7a0016", "#d3151f", "#f4762a", "#ffb52e", "#ffe65a"])
 NORM = Normalize(10, 45)           # km/h
 
@@ -45,7 +48,9 @@ def load(day, hours):
         if d1.min() < SHAPE_TOL and abs(m[d1.argmin()] - m[d0.argmin()] - L) < 40:       # also drops the opposite direction
             off[s] = m[d0.argmin()]
     ob = pd.read_parquet(c / f"trips_obs_{D}.parquet", columns=["trip_id", "shape_id", "route_id"])
-    ob = ob[ob.shape_id.isin(off)].set_index("trip_id"); ids = [("trip_id", "in", ob.index.tolist())]
+    ps = pd.read_parquet(c / f"passages_{D}.parquet", columns=["trip_id", "stop_id"])
+    both = set.intersection(*(set(ps.trip_id[ps.stop_id.astype(str) == s]) for s in POSTS))
+    ob = ob[ob.shape_id.isin(off) & ob.trip_id.isin(both)].set_index("trip_id"); ids = [("trip_id", "in", ob.index.tolist())]
     fx = pd.read_parquet(c / f"fixes_{D}.parquet", filters=ids, columns=["trip_id", "t", "m"])
     pa = pd.read_parquet(c / f"passages_{D}.parquet", filters=ids, columns=["trip_id", "stop_name", "m"])
     stop = pa[pa.stop_name == STOP].set_index("trip_id").m
@@ -74,7 +79,7 @@ def load(day, hours):
           f"{np.percentile(Ts, [10, 90]).round()}; at the stop {W[-1]:.0f}; {L / np.mean(Ts) * 3.6:.1f} km/h; "
           f"lines {pd.Series(lines).value_counts().sort_index().to_dict()}")
     print("    km/h per piece:", *v.round().astype(int))
-    return dict(street=head, sub=sub, lane=lane, T=M[-1], ts=M, ms=grid, v=v, p0=p0, p1=p1, look="frame", n=n,
+    return dict(street=head, sub=sub, lane=lane, T=M[-1], ts=M, ms=grid, v=v, p0=p0, p1=p1, look="frame", n=n, lines=sorted(set(lines)),
                 stop=float((stop - stop.index.map(ob.shape_id).map(off)).median()), gm=g.m.to_numpy() - M0, gxy=g[["x", "y"]].to_numpy(float))
 
 
@@ -97,8 +102,10 @@ def figure(lanes):
         at = lambda m, r=r, px=px, py=py: (np.interp(np.clip(m, 0, R.L), r["gm"], px), np.interp(np.clip(m, 0, R.L), r["gm"], py))
         for lw, al in ((21, 0.05), (18, 0.06), (15.5, 0.08)):
             qx, qy = at(GR); ax.plot(qx + 0.0015, qy - 0.0015, color="#000000", alpha=al, lw=lw, solid_capstyle="round", zorder=1.5)
-        ax.plot(*at(GR), color=LANE if r["lane"] else R.TRACK, lw=13, solid_capstyle="round", zorder=2)
-        for m, n_, w in ((0, "Elektronowa", 700), (r["stop"], STOP, 600), (R.L, "Kowalczyka", 700)):
+        ax.plot(*at(GR), color=R.TRACK, lw=13, solid_capstyle="round", zorder=2)
+        if r["lane"]:
+            ax.plot(*at(GR[GR <= LANE_END]), color=LANE, lw=13, solid_capstyle="butt", zorder=2.1); ax.plot(*at(GR[:4]), color=LANE, lw=13, solid_capstyle="round", zorder=2.1)
+        for m, n_, w in ((0, "Żerań FSO", 700), (r["stop"], STOP, 600), (R.L, "Konwaliowa", 700)):
             qx, qy = at(m); ax.plot([qx + s * 0.010, qx + s * 0.022], [qy] * 2, color=R.INK2, lw=1, zorder=3)
             T(qx + s * 0.034, qy, n_, fontsize=11, fontweight=w, ha=ha, **halo)
         done = ax.add_collection(LineCollection([], linewidths=7.5, capstyle="butt", zorder=3))
@@ -144,9 +151,10 @@ def main():
     h = tuple(map(int, a.hours.split("-")))
     out = C.OUT / "anim"; out.mkdir(parents=True, exist_ok=True)
     lanes = [load(d, h) for d in DAYS]
+    assert lanes[0]["lines"] == lanes[1]["lines"]
     if a.stats:
         return
-    lanes[0]["label"] = f"średni przejazd, {h[0]}:00–{h[1]}:00"
+    lanes[0]["label"] = f"średni przejazd, {h[0]}:00–{h[1]}:00\nlinie {', '.join(lanes[0]['lines'])}"
     with ProcessPoolExecutor(2) as ex:
         for r, m in zip(lanes, ex.map(R.city_map, lanes, (0, 1))):
             r["map"] = m
