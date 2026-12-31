@@ -3,6 +3,7 @@ Race of the average bus with itself: Modlińska northbound, ramp from Trasa Toru
 Left = 24.11.2026 (lane not yet open), right = 9.12.2026. Look, map, clocks and traffic light come from tram_race.py.
     py -3.11 bus_race.py [--still] [--stats] [--savings] [--hours 15-18]
     -> _output/bus/anim/wyscig_modlinska.mp4  |  --still: wyscig_modlinska_still.png (mid-race | finish)
+    --509: only line 509 from Dyrekcja FSO (passes without stopping) -> Konwaliowa, 2.3 km -> wyscig_modlinska_509.mp4
 Needs match_trips.py + network.py in bus mode for both days. All lines serving the finish stop post, average of the trips.
 Trail colour = average speed on each 25 m piece, jam and lights included, dwell at the stop left out: yellow = fast, dark red = slow.
 """
@@ -24,13 +25,17 @@ DAYS = [("20261124", "3:111", "24 listopada", "przed buspasem", False), ("202612
 M0, M1 = 12900, 14025             # m along the reference shape: ramp from Trasa Toruńska merges (12885) -> arriving at Konwaliowa (post at 14050;
                                   # buses stand from 20 m before it, so the dwell stays out)
 POST = "101602"                   # finish stop post; line 211 turns off just before it (own post 101603, --savings only)
-LANE_END = 13976 - M0             # m: Jana Kowalczyka
 SHAPE_TOL = 25                    # m: other lines' shapes run up to 13 m beside the reference at the start (12 m lost line 186 on 9.12)
-STOP = "Kanał Żerański"           # the only stop inside the section; some lines do not serve it
+STOP = "Kanał Żerański"           # the only stop inside the section (some lines skip it); its dwell does not colour the trail
 STEP = 25                         # m: length of one coloured piece
 MAX_GAP = 60                      # s: longest GPS gap at the start / finish line
+START, TITLE, LINES, NAME = "zjazd z Trasy\nToruńskiej", "Modlińska przed buspasem i z nim", None, "wyscig_modlinska"
+R.SPEED = 15                      # seconds of real time per second of video
+if "--509" in sys.argv:           # module level: the worker processes import this file again (same argv)
+    M0, STOP, START, TITLE, LINES, NAME = 11720, "Żerań FSO", "Dyrekcja FSO", "509 przed buspasem i z nim", ["509"], "wyscig_modlinska_509"
+    R.SPEED = 20
+LANE_X = (max(12611 - M0, 0), 13976 - M0)       # m: bus lane Elektronowa -> Jana Kowalczyka
 R.L = M1 - M0
-R.SPEED = 15                      # 15 s of real time per second of video
 LANE = "#a4eaf0"
 CMAP = LinearSegmentedColormap.from_list("slow", ["#7a0016", "#d3151f", "#f4762a", "#ffb52e", "#ffe65a"])
 NORM = Normalize(10, 45)           # km/h
@@ -50,6 +55,8 @@ def load(day, hours):
     ob = pd.read_parquet(c / f"trips_obs_{D}.parquet", columns=["trip_id", "shape_id", "route_id"])
     ps = pd.read_parquet(c / f"passages_{D}.parquet", columns=["trip_id", "stop_id"])
     both = set(ps.trip_id[ps.stop_id.astype(str) == POST])
+    if LINES:
+        both &= set(ob.trip_id[ob.route_id.isin(LINES)])
     ob = ob[ob.shape_id.isin(off) & ob.trip_id.isin(both)].set_index("trip_id"); ids = [("trip_id", "in", ob.index.tolist())]
     fx = pd.read_parquet(c / f"fixes_{D}.parquet", filters=ids, columns=["trip_id", "t", "m"])
     pa = pd.read_parquet(c / f"passages_{D}.parquet", filters=ids, columns=["trip_id", "stop_name", "m"])
@@ -88,7 +95,7 @@ def figure(lanes):
     ax = fig.add_axes([0, 0, 1, 1]); ax.axis("off")
     T = lambda x, y, s, **k: ax.text(x, y, s, **{**dict(color=R.INK, va="center", zorder=9), **k})
     halo = dict(path_effects=[matplotlib.patheffects.withStroke(linewidth=2.8, foreground="#d6d4ce")])
-    T(0.05, 0.980, "Wyścig autobusów:\nModlińska przed buspasem i z nim", fontsize=26, fontweight=800, va="top", linespacing=1.05)
+    T(0.05, 0.980, "Wyścig autobusów:\n" + TITLE, fontsize=26, fontweight=800, va="top", linespacing=1.05)
     T(0.95, 0.975, lanes[0]["label"], fontsize=11, color=R.INK2, ha="right", va="top")
     GR = np.arange(0, R.L + 1, 4.0); dyn = []
     for i, (r, x) in enumerate(zip(lanes, R.XL)):
@@ -104,8 +111,10 @@ def figure(lanes):
             qx, qy = at(GR); ax.plot(qx + 0.0015, qy - 0.0015, color="#000000", alpha=al, lw=lw, solid_capstyle="round", zorder=1.5)
         ax.plot(*at(GR), color=R.TRACK, lw=13, solid_capstyle="round", zorder=2)
         if r["lane"]:
-            ax.plot(*at(GR[GR <= LANE_END]), color=LANE, lw=13, solid_capstyle="butt", zorder=2.1); ax.plot(*at(GR[:4]), color=LANE, lw=13, solid_capstyle="round", zorder=2.1)
-        for m, n_, w in ((0, "zjazd z Trasy\nToruńskiej", 700), (r["stop"], STOP, 600), (R.L, "Konwaliowa", 700)):
+            ax.plot(*at(GR[(GR >= LANE_X[0]) & (GR <= LANE_X[1])]), color=LANE, lw=13, solid_capstyle="butt", zorder=2.1)
+            if LANE_X[0] == 0:
+                ax.plot(*at(GR[:4]), color=LANE, lw=13, solid_capstyle="round", zorder=2.1)
+        for m, n_, w in ((0, START, 700), (r["stop"], STOP, 600), (R.L, "Konwaliowa", 700)):
             qx, qy = at(m); ax.plot([qx + s * 0.010, qx + s * 0.022], [qy] * 2, color=R.INK2, lw=1, zorder=3)
             T(qx + s * 0.034, qy, n_, fontsize=11, fontweight=w, ha=ha, **halo)
         done = ax.add_collection(LineCollection([], linewidths=7.5, capstyle="butt", zorder=3))
@@ -146,7 +155,7 @@ def savings():
     planned bus type x LOAD_FACTOR: an ASSUMPTION, not a count. 95 % range = resampled trips (one day each: no day-to-day variation)."""
     global M1, POST
     rng = np.random.default_rng(1); parts = []
-    for POST, M1 in ((POST, M1), ("101603", 13976)):            # 211 only up to Kowalczyka
+    for POST, M1 in ((POST, M1), ("101603", 13976))[:1 if LINES else 2]:            # 211 only up to Kowalczyka
         R.L = M1 - M0; a, b = (load(d, (5, 23)) for d in DAYS)
         ob = pd.read_parquet(C.CACHE / f"trips_obs_{DAYS[1][0]}.parquet", columns=["trip_id", "places"]).set_index("trip_id").places
         q = b["trips"]; q["pax"] = q.trip_id.map(ob).fillna(C.BUS_PLACES_DEFAULT) * np.where(
@@ -171,6 +180,7 @@ def part(args):
 
 def main():
     a = argparse.ArgumentParser(); a.add_argument("--still", action="store_true"); a.add_argument("--stats", action="store_true")
+    a.add_argument("--509", action="store_true", help="line 509 only, Dyrekcja FSO -> Konwaliowa")
     a.add_argument("--savings", action="store_true", help="bus-hours and passenger-hours saved per day")
     a.add_argument("--hours", default="15-18"); a = a.parse_args()
     h = tuple(map(int, a.hours.split("-")))
@@ -181,7 +191,7 @@ def main():
     assert lanes[0]["lines"] == lanes[1]["lines"]
     if a.stats:
         return
-    lanes[0]["label"] = f"średni przejazd {len(lanes[0]['lines'])} linii,\n{h[0]}:00–{h[1]}:00"
+    lanes[0]["label"] = f"średni przejazd {'linii 509' if LINES else str(len(lanes[0]['lines'])) + ' linii'},\n{h[0]}:00–{h[1]}:00"
     with ProcessPoolExecutor(2) as ex:
         for r, m in zip(lanes, ex.map(R.city_map, lanes, (0, 1))):
             r["map"] = m
@@ -192,15 +202,15 @@ def main():
         for t in (min(r["T"] for r in lanes) * 0.6, end + 60):
             draw(t); fig.canvas.draw(); ims.append(Image.fromarray(np.asarray(fig.canvas.buffer_rgba())).convert("RGB"))
         o = Image.new("RGB", (ims[0].width * 2, ims[0].height)); [o.paste(m, (n * m.width, 0)) for n, m in enumerate(ims)]
-        o.save(out / "wyscig_modlinska_still.png"); print(out / "wyscig_modlinska_still.png"); return
+        o.save(out / f"{NAME}_still.png"); print(out / f"{NAME}_still.png"); return
     ts = np.arange(-round((R.RED_S + R.AMBER_S) * R.FPS) * R.SPEED / R.FPS, end + R.HOLD_S * R.SPEED, R.SPEED / R.FPS)
     n = max(2, min(6, (os.cpu_count() or 4) // 2)); tmp = C.CACHE / "race_parts"; tmp.mkdir(exist_ok=True)       # ~0.3 GB each
     for r in lanes:
         r["start"] = True
     with ProcessPoolExecutor(n) as ex:
-        fs = list(ex.map(part, [(lanes, q, str(tmp / f"m{i}.mp4")) for i, q in enumerate(np.array_split(ts, n))]))
-    lst = tmp / "list_modlinska.txt"; lst.write_text("".join(f"file '{f}'\n" for f in fs).replace("\\", "/"), encoding="utf8")
-    fo = out / "wyscig_modlinska.mp4"
+        fs = list(ex.map(part, [(lanes, q, str(tmp / f"{NAME}_{i}.mp4")) for i, q in enumerate(np.array_split(ts, n))]))
+    lst = tmp / f"list_{NAME}.txt"; lst.write_text("".join(f"file '{f}'\n" for f in fs).replace("\\", "/"), encoding="utf8")
+    fo = out / f"{NAME}.mp4"
     subprocess.run([R.FFMPEG, "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", str(lst), "-c", "copy", "-movflags", "+faststart", str(fo)], check=True)
     for f in [*fs, lst]:
         os.remove(f)

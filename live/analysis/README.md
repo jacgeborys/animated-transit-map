@@ -656,6 +656,10 @@ per map: circles = average wait per tram at each junction, lines = seconds per k
 - 15-18 h: 4:00 -> 2:20 (105 / 108 trips; 17 -> 29 km/h); worst hour 16-17: 4:09 -> 2:22. Lane drawn to Kowalczyka, 49 m before the end.
 - `--savings`, 5-23 h, incl. 211 up to Kowalczyka: 696 buses/day northbound, 7.3 bus-h/day saved (95 % 6.5-8.0, trip sampling only), 5.9 of them at 14-19 h
   (240 buses, 67-96 s each); ~364 passenger-h/day, ~12,000 passengers at 14-19 h. Passengers = places x LOAD_FACTOR (assumed 50 % peak / 25 %), NOT counted.
+- `--509` -> `wyscig_modlinska_509.mp4` (30 s, 20x): line 509 only, passing Dyrekcja FSO -> arriving at Konwaliowa, 2.3 km. 15-18 h 8:16 -> 5:41
+  (22 / 23 trips, 95 % CI of the difference -197 to -114 s); ramp merge -> Konwaliowa gives 97 s of it, 47 s come from before Żerań FSO, outside the lane
+  (median there only -15 s: a few very slow trips). Saved 1.9 bus-h/day (1.4-2.3) = about two one-way trips of 509. Not additive to the 7.3 bus-h.
+- North of Kowalczyka the speeds did not change (checked to Białołęka Ratusz), so the lane is not drawn further; OSM had no northbound lane on 31.12.
 - Controls 15-18 h (first version of the section, all lines): Kowalczyka -> Ekspresowa +3 s, southbound -3 s (no change); but Ekspresowa -> Białołęka Ratusz, outside the lane, -49 s:
   days differ by themselves. One day each (Tue / Wed): needs more days before a firm claim.
 - Shapes of other lines run up to 13 m beside the reference: a 12 m tolerance silently dropped line 186 on 9.12 only (`SHAPE_TOL` 25).
