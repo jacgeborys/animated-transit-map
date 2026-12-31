@@ -175,8 +175,8 @@ First stuck-point pass done on 04:26–14:00 (top: Bitwy Warszawskiej, Pole Moko
 not depot pull-outs). Per-vehicle loss and line speeds added (04:27–14:19: trams avg 18.7 km/h, fastest 2 / slowest 31; buses 20.0 km/h,
 slowest 106/128/356). Next: merge cells into junction clusters, full-day rerun, rush-hour split.
 
-**Modlińska bus lane, before / after (`live/analysis/bus_race.py`, 31.12.2026):** video of the average bus on 24.11 vs 9.12, 15-18 h: 5:12 -> 3:18
-between the stops Żerań FSO and Konwaliowa (1.3 km). One day each; details and caveats in `live/analysis/README.md`.
+**Modlińska bus lane, before / after (`live/analysis/bus_race.py`, 31.12.2026):** video of the average bus on 24.11 vs 9.12, 15-18 h: 4:00 -> 2:20
+from the Trasa Toruńska ramp to the stop Konwaliowa (1.1 km); `--savings`: about 7 bus-hours a day. One day each; details and caveats in `live/analysis/README.md`.
 
 **Tram analysis vs timetable (`live/analysis/`, see its README)** — done for the full day 2026-11-24 (04:27–23:12).
 Every tram fix tied to its GTFS trip via line + brigade (97 % of fixes, 6,914 / 7,139 trips), so delay, direction and

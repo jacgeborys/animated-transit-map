@@ -647,15 +647,16 @@ per map: circles = average wait per tram at each junction, lines = seconds per k
 - Underpasses barely raise the SPEED around them (median 25 km/h within 200 m vs 22 at busy at-grade junctions) because stops sit
   right next to them; the gain is the missing wait: Reduta Wolska (Wolska / Kasprzaka / Redutowa) 0.6 s per tram.
 
-**Bus race, Modlińska before / after the bus lane (31.12, `bus_race.py`):** `py -3.11 bus_race.py [--still] [--stats] [--hours 15-18]` (~20 s)
--> `_output/bus/anim/wyscig_modlinska.mp4` (25 s, 15x, traffic light start) / `wyscig_modlinska_still.png`. Same 1.3 km twice: 24.11 left, 9.12 right.
+**Bus race, Modlińska before / after the bus lane (31.12, `bus_race.py`):** `py -3.11 bus_race.py [--still] [--stats] [--savings] [--hours 15-18]` (~20 s)
+-> `_output/bus/anim/wyscig_modlinska.mp4` (21 s, 15x, traffic light start) / `wyscig_modlinska_still.png`. Same 1.1 km twice: 24.11 left, 9.12 right.
 - Lane: northbound (towards Legionowo), Elektronowa -> Kowalczyka (RDC, radiokolor). Exact opening date NOT found; Miejski Reporter 27.11: "oficjalnie
   nie został oddany", drivers already avoided it -> the 24.11 jam may be partly caused by the marked, still closed lane.
-- Section (user's wish): stop Żerań FSO (departed) -> stop Konwaliowa (arriving), only lines serving the same two posts: 509 516 723 731 736.
-  Out: 186 326 518 705 735 (join from the overpass, skip Żerań FSO) and 211 (other Konwaliowa post). Lane drawn to Kowalczyka, 49 m before the end.
-- 15-18 h: 5:12 -> 3:18 (53 / 56 trips, 95 % CI of the difference -131 to -98 s); 16-17 h, the worst hour, 5:32 -> 3:37 (19 / 20 trips);
-  7-9 h no change (2:15 -> 2:12). Earlier version, all lines Elektronowa -> Kowalczyka: 5:01 -> 3:20 (127 / 131 trips).
-- Controls 15-18 h: Kowalczyka -> Ekspresowa +3 s, southbound -3 s (no change); but Ekspresowa -> Białołęka Ratusz, outside the lane, -49 s:
+- Section (user's choice): where the ramp from Trasa Toruńska merges (12885 m) -> arriving at stop Konwaliowa, 1.1 km, 10 lines. Only 211 is out
+  (turns off to its own Konwaliowa post). Starting at the stop Żerań FSO would drop 186 326 518 705 735, which join from the ramp.
+- 15-18 h: 4:00 -> 2:20 (105 / 108 trips; 17 -> 29 km/h); worst hour 16-17: 4:09 -> 2:22. Lane drawn to Kowalczyka, 49 m before the end.
+- `--savings`, 5-23 h, incl. 211 up to Kowalczyka: 696 buses/day northbound, 7.3 bus-h/day saved (95 % 6.5-8.0, trip sampling only), 5.9 of them at 14-19 h
+  (240 buses, 67-96 s each); ~364 passenger-h/day, ~12,000 passengers at 14-19 h. Passengers = places x LOAD_FACTOR (assumed 50 % peak / 25 %), NOT counted.
+- Controls 15-18 h (first version of the section, all lines): Kowalczyka -> Ekspresowa +3 s, southbound -3 s (no change); but Ekspresowa -> Białołęka Ratusz, outside the lane, -49 s:
   days differ by themselves. One day each (Tue / Wed): needs more days before a firm claim.
 - Shapes of other lines run up to 13 m beside the reference: a 12 m tolerance silently dropped line 186 on 9.12 only (`SHAPE_TOL` 25).
 - Trail colour (user's wish, instead of the tram race's dots) = average speed per 25 m incl. jam and lights, without stop dwell; 10-45 km/h,

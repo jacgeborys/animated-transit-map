@@ -1,9 +1,9 @@
 """
-Race of the average bus with itself: Modlińska northbound, stop Żerań FSO -> stop Konwaliowa (1.3 km, new bus lane), before and after.
+Race of the average bus with itself: Modlińska northbound, ramp from Trasa Toruńska -> stop Konwaliowa (1.1 km, new bus lane), before and after.
 Left = 24.11.2026 (lane not yet open), right = 9.12.2026. Look, map, clocks and traffic light come from tram_race.py.
-    py -3.11 bus_race.py [--still] [--stats] [--hours 15-18]
+    py -3.11 bus_race.py [--still] [--stats] [--savings] [--hours 15-18]
     -> _output/bus/anim/wyscig_modlinska.mp4  |  --still: wyscig_modlinska_still.png (mid-race | finish)
-Needs match_trips.py + network.py in bus mode for both days. Only lines serving the SAME two stop posts, average of the trips.
+Needs match_trips.py + network.py in bus mode for both days. All lines serving the finish stop post, average of the trips.
 Trail colour = average speed on each 25 m piece, jam and lights included, dwell at the stop left out: yellow = fast, dark red = slow.
 """
 import os
@@ -21,9 +21,9 @@ import tram_race as R
 
 # date, reference shape (line 509, GTFS shape_id of that day), heading, bus lane open
 DAYS = [("20261124", "3:111", "24 listopada", "przed buspasem", False), ("20261209", "3:1231", "9 grudnia", "z buspasem", True)]
-M0, M1 = 12700, 14025             # m along the reference shape: departed from Żerań FSO (post at 12665) -> arriving at Konwaliowa (14050);
-                                  # buses stand 20 m before to 30 m past a post, so both dwells stay out
-POSTS = ("101302", "101602")      # both must be served: drops 186, 326, 518, 705, 735 (join from the overpass) and 211 (other Konwaliowa post)
+M0, M1 = 12900, 14025             # m along the reference shape: ramp from Trasa Toruńska merges (12885) -> arriving at Konwaliowa (post at 14050;
+                                  # buses stand from 20 m before it, so the dwell stays out)
+POST = "101602"                   # finish stop post; line 211 turns off just before it (own post 101603, --savings only)
 LANE_END = 13976 - M0             # m: Jana Kowalczyka
 SHAPE_TOL = 25                    # m: other lines' shapes run up to 13 m beside the reference at the start (12 m lost line 186 on 9.12)
 STOP = "Kanał Żerański"           # the only stop inside the section; some lines do not serve it
@@ -49,12 +49,12 @@ def load(day, hours):
             off[s] = m[d0.argmin()]
     ob = pd.read_parquet(c / f"trips_obs_{D}.parquet", columns=["trip_id", "shape_id", "route_id"])
     ps = pd.read_parquet(c / f"passages_{D}.parquet", columns=["trip_id", "stop_id"])
-    both = set.intersection(*(set(ps.trip_id[ps.stop_id.astype(str) == s]) for s in POSTS))
+    both = set(ps.trip_id[ps.stop_id.astype(str) == POST])
     ob = ob[ob.shape_id.isin(off) & ob.trip_id.isin(both)].set_index("trip_id"); ids = [("trip_id", "in", ob.index.tolist())]
     fx = pd.read_parquet(c / f"fixes_{D}.parquet", filters=ids, columns=["trip_id", "t", "m"])
     pa = pd.read_parquet(c / f"passages_{D}.parquet", filters=ids, columns=["trip_id", "stop_name", "m"])
     stop = pa[pa.stop_name == STOP].set_index("trip_id").m
-    grid = np.linspace(0, L, round(L / STEP) + 1); run, dwell, Ts, lines = [], [], [], []
+    grid = np.linspace(0, L, round(L / STEP) + 1); run, dwell, Ts, lines, trips = [], [], [], [], []
     for t, q in fx.sort_values("t").groupby("trip_id"):
         o = off[ob.shape_id[t]]; ts = q.t.to_numpy(float); ms = np.maximum.accumulate(q.m.to_numpy(float)) - o
         if ms[0] >= 0 or ms[-1] <= L:
@@ -72,14 +72,14 @@ def load(day, hours):
         sm = stop.get(t, np.nan) - o; e = ms + np.arange(len(ms)) * 1e-6
         dw = np.where((mid >= sm - C.STOP_BEFORE_M) & (mid <= sm + C.STOP_AFTER_M), sd, 0.0)
         run.append(np.interp(grid, e, ts - ta)); dwell.append(np.interp(grid, e, np.r_[0, np.cumsum(dw)]))
-        Ts.append(tb - ta); lines.append(ob.route_id[t])
+        Ts.append(tb - ta); lines.append(ob.route_id[t]); trips.append((t, ta, tb - ta))
     n = len(Ts); M, W = np.mean(run, axis=0), np.mean(dwell, axis=0)      # mean time at every point of the section
     v = np.diff(grid) / np.diff(M - W) * 3.6
     print(f"{D}: {n} trips {hours[0]}-{hours[1]} h, mean {np.mean(Ts):.0f} s (built {M[-1]:.0f}), median {np.median(Ts):.0f}, p10/p90 "
           f"{np.percentile(Ts, [10, 90]).round()}; at the stop {W[-1]:.0f}; {L / np.mean(Ts) * 3.6:.1f} km/h; "
           f"lines {pd.Series(lines).value_counts().sort_index().to_dict()}")
     print("    km/h per piece:", *v.round().astype(int))
-    return dict(street=head, sub=sub, lane=lane, T=M[-1], ts=M, ms=grid, v=v, p0=p0, p1=p1, look="frame", n=n, lines=sorted(set(lines)),
+    return dict(street=head, sub=sub, lane=lane, T=M[-1], ts=M, ms=grid, v=v, p0=p0, p1=p1, look="frame", n=n, planned=len(both), trips=pd.DataFrame(trips, columns=["trip_id", "t", "s"]), lines=sorted(set(lines)),
                 stop=float((stop - stop.index.map(ob.shape_id).map(off)).median()), gm=g.m.to_numpy() - M0, gxy=g[["x", "y"]].to_numpy(float))
 
 
@@ -105,7 +105,7 @@ def figure(lanes):
         ax.plot(*at(GR), color=R.TRACK, lw=13, solid_capstyle="round", zorder=2)
         if r["lane"]:
             ax.plot(*at(GR[GR <= LANE_END]), color=LANE, lw=13, solid_capstyle="butt", zorder=2.1); ax.plot(*at(GR[:4]), color=LANE, lw=13, solid_capstyle="round", zorder=2.1)
-        for m, n_, w in ((0, "Żerań FSO", 700), (r["stop"], STOP, 600), (R.L, "Konwaliowa", 700)):
+        for m, n_, w in ((0, "zjazd z Trasy\nToruńskiej", 700), (r["stop"], STOP, 600), (R.L, "Konwaliowa", 700)):
             qx, qy = at(m); ax.plot([qx + s * 0.010, qx + s * 0.022], [qy] * 2, color=R.INK2, lw=1, zorder=3)
             T(qx + s * 0.034, qy, n_, fontsize=11, fontweight=w, ha=ha, **halo)
         done = ax.add_collection(LineCollection([], linewidths=7.5, capstyle="butt", zorder=3))
@@ -141,20 +141,47 @@ def figure(lanes):
     return fig, draw, sorted(moving, key=lambda a: a.get_zorder())
 
 
+def savings():
+    """Time saved in one day (5-23 h) = sum over the hours of (mean 24.11 - mean 9.12) x trips of 9.12. Passengers = places of the
+    planned bus type x LOAD_FACTOR: an ASSUMPTION, not a count. 95 % range = resampled trips (one day each: no day-to-day variation)."""
+    global M1, POST
+    rng = np.random.default_rng(1); parts = []
+    for POST, M1 in ((POST, M1), ("101603", 13976)):            # 211 only up to Kowalczyka
+        R.L = M1 - M0; a, b = (load(d, (5, 23)) for d in DAYS)
+        ob = pd.read_parquet(C.CACHE / f"trips_obs_{DAYS[1][0]}.parquet", columns=["trip_id", "places"]).set_index("trip_id").places
+        q = b["trips"]; q["pax"] = q.trip_id.map(ob).fillna(C.BUS_PLACES_DEFAULT) * np.where(
+            [any(lo <= v / 3600 < hi for lo, hi in C.PEAK_HOURS) for v in q.t], C.LOAD_FACTOR["peak"], C.LOAD_FACTOR["offpeak"])
+        f = b["planned"] / len(q)                                # trips lost to GPS gaps count too
+        parts += [(h, x.s.to_numpy(), y.s.to_numpy(), len(y) * f, y.pax.sum() * f) for h in range(5, 23)
+                  for x, y in [(a["trips"][a["trips"].t // 3600 == h], q[q.t // 3600 == h])] if len(x) and len(y)]
+    def total(boot):
+        m = (lambda v: rng.choice(v, len(v)).mean()) if boot else np.mean
+        return np.array([(h, (m(x) - m(y)) * n / 3600, (m(x) - m(y)) * p / 3600) for h, x, y, n, p in parts])
+    z = total(False); bs = np.array([total(True)[:, 1:].sum(0) for _ in range(1000)]); lo, hi = np.percentile(bs, [2.5, 97.5], axis=0)
+    N, P = sum(q[3] for q in parts), sum(q[4] for q in parts)
+    print(f"DAY: {N:.0f} buses, ~{P:.0f} passengers; saved {z[:, 1].sum():.1f} bus-h ({lo[0]:.1f}-{hi[0]:.1f}), ~{z[:, 2].sum():.0f} passenger-h ({lo[1]:.0f}-{hi[1]:.0f})")
+    for a_, b_ in ((5, 7), (7, 9), (9, 14), (14, 15), (15, 18), (18, 19), (19, 23)):
+        k = (z[:, 0] >= a_) & (z[:, 0] < b_); n, p = (sum(q[i] for q, u in zip(parts, k) if u) for i in (3, 4))
+        print(f"  {a_:2}-{b_:2} h: {n:4.0f} buses, ~{p:5.0f} passengers, {z[k, 1].sum() * 3600 / n:+4.0f} s per bus, {z[k, 1].sum():5.2f} bus-h, {z[k, 2].sum():5.0f} passenger-h")
+
+
 def part(args):
     return R.encode(*figure(args[0]), *args[1:])
 
 
 def main():
     a = argparse.ArgumentParser(); a.add_argument("--still", action="store_true"); a.add_argument("--stats", action="store_true")
+    a.add_argument("--savings", action="store_true", help="bus-hours and passenger-hours saved per day")
     a.add_argument("--hours", default="15-18"); a = a.parse_args()
     h = tuple(map(int, a.hours.split("-")))
     out = C.OUT / "anim"; out.mkdir(parents=True, exist_ok=True)
+    if a.savings:
+        return savings()
     lanes = [load(d, h) for d in DAYS]
     assert lanes[0]["lines"] == lanes[1]["lines"]
     if a.stats:
         return
-    lanes[0]["label"] = f"średni przejazd, {h[0]}:00–{h[1]}:00\nlinie {', '.join(lanes[0]['lines'])}"
+    lanes[0]["label"] = f"średni przejazd {len(lanes[0]['lines'])} linii,\n{h[0]}:00–{h[1]}:00"
     with ProcessPoolExecutor(2) as ex:
         for r, m in zip(lanes, ex.map(R.city_map, lanes, (0, 1))):
             r["map"] = m
